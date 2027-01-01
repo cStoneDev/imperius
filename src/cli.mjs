@@ -90,7 +90,7 @@ export async function runOnce({ repo, filter = null, signal, out, every, startWi
     const started = await waitFor(repo, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
     signal?.throwIfAborted()
     if (!started) {
-      throw new UserError(`The cloud session has not started the run. Open https://claude.ai/code/${session.id} to see why.\nThe usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done and try again.`)
+      throw new UserError(`The cloud session has not started the run in time. Open https://claude.ai/code/${session.id} to see why.\nIf it is only slow, or your connection dropped, try again. Otherwise the usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done before trying again.`)
     }
     const arrived = await waitFor(repo, run, { deadline, every, signal })
     signal?.throwIfAborted()

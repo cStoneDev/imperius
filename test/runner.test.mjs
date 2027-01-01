@@ -351,3 +351,17 @@ test('redis is empty per run', service('redis-server'), async () => {
     if (existsSync(cwd)) rmSync(cwd, { recursive: true })
   }
 })
+
+test('the start signal carries no code', linux, () => {
+  const { run, bare } = launch(makeRepo(), { tasks: { test: 'true' } })
+  assert.equal(bare('rev-list', '--count', `imperius/${run}-s`).trim(), '1')
+  assert.equal(bare('ls-tree', '-r', `imperius/${run}-s`), '')
+})
+
+test('a cancelled run leaves no result behind', linux, () => {
+  const repo = makeRepo()
+  const { run, args, options } = send(repo, { tasks: { test: `git --git-dir "${repo.remote}" update-ref -d refs/heads/imperius/$(git --git-dir "${repo.remote}" for-each-ref --format='%(refname:lstrip=3)' 'refs/heads/imperius/*' | grep -v -- '-s$')` } })
+  spawnSync(process.execPath, args, options)
+  const left = execFileSync('git', ['--git-dir', repo.remote, 'branch', '--list', 'imperius/*'], { encoding: 'utf8' }).trim()
+  assert.equal(left, `imperius/${run}-s`)
+})

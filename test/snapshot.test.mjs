@@ -208,3 +208,15 @@ test('snapshot reports edits that git was told to ignore', () => {
   assert.deepEqual(hidden, ['local.json'])
   assert.equal(git('show', `${commit}:local.json`), '{}')
 })
+
+test('a remote branch that replaced another with the same prefix does not stop the run', () => {
+  const { root, git, repo, inRemote } = setup()
+  git('push', '-q', 'origin', 'HEAD:foo')
+  git('fetch', '-q')
+  inRemote('branch', '-D', 'foo')
+  inRemote('branch', 'foo/bar', 'main')
+  inRemote('branch', 'imperius/other', 'main')
+  const before = git('for-each-ref')
+  assert.equal(snapshot(repo).base, git('rev-parse', 'HEAD'))
+  assert.equal(git('for-each-ref'), before, 'no reference of the user changes')
+})

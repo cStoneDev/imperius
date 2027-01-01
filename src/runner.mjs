@@ -287,8 +287,10 @@ async function check(repo) {
   const ref = `refs/imperius/${RUN}`
   git(repo, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/imperius/${RUN}:${ref}`])
   const plan = readPlan(git(repo, ['show', `${ref}:.imperius/plan.json`]))
-  // Tells the computer that is waiting that the run has started.
-  git(repo, ['push', '--quiet', 'origin', `${ref}:refs/heads/imperius/${RUN}-s`])
+  // Tells the computer that is waiting that the run has started. The commit is empty: if that
+  // computer has just given up, nobody deletes this branch, and it must not hold any code.
+  const signal = git(repo, ['commit-tree', git(repo, ['mktree']), '-m', `imperius start ${RUN} [skip ci]`], { env: { ...process.env, ...IDENTITY } })
+  git(repo, ['push', '--quiet', 'origin', `${signal}:refs/heads/imperius/${RUN}-s`])
   const { config, pr } = plan
   result.pr = pr ?? null
   deadline = started + config.timeout * MINUTE
@@ -328,6 +330,10 @@ function push(repo) {
 
 // The answer matters more than its attachments: if they are rejected, it goes without them.
 async function answer(repo) {
+  // Without its input branch the run was cancelled: nobody would delete the result.
+  let input = 'unknown'
+  try { input = git(repo, ['ls-remote', '--heads', 'origin', `refs/heads/imperius/${RUN}`], { timeout: MINUTE }) } catch { /* answer anyway */ }
+  if (!input) return
   try { return push(repo) } catch { await sleep(MINUTE / 30) }
   try { return push(repo) } catch (error) {
     result.warnings.unshift(`logs and artifacts could not be uploaded: ${error.message}`)

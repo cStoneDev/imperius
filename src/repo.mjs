@@ -39,7 +39,7 @@ const originUrl = (dir) => git(dir, ['config', '--get', 'remote.origin.url'])
 function checkDestinations(root, slug) {
   const urls = [['--push', '--all'], ['--all']].flatMap((which) => git(root, ['remote', 'get-url', ...which, 'origin']).split('\n'))
   for (const url of urls) {
-    if (url.startsWith('file://')) continue
+    if (/^file:\/\/(localhost)?\/(?!\/)/i.test(url)) continue
     let target
     try { target = parseRemote(url) } catch { /* not GitHub */ }
     if (!target || `${target.owner}/${target.name}`.toLowerCase() !== slug.toLowerCase()) {

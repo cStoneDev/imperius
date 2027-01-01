@@ -29,9 +29,11 @@ function withIndex(repo, work) {
 
 // The newest first-parent ancestor of HEAD that origin already has.
 function pushedBase(repo) {
-  git(repo.root, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', 'origin'])
   // Asked to GitHub itself: the local origin/* may keep branches that are gone.
   const heads = git(repo.root, ['ls-remote', '--heads', 'origin']).split('\n').filter((line) => line && !line.includes('\trefs/heads/imperius/')).map((line) => line.split('\t')[0])
+  // Brings the commits that are missing here, and only them: the user's origin/* stay as they are.
+  const missing = heads.length ? git(repo.root, ['cat-file', '--batch-check'], { input: `${heads.join('\n')}\n` }).split('\n').filter((line) => line.endsWith(' missing')).map((line) => line.split(' ')[0]) : []
+  if (missing.length) git(repo.root, ['fetch', '--quiet', '--no-tags', '--no-prune', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', '--stdin', 'origin'], { input: `${[...new Set(missing)].join('\n')}\n` })
   let history
   try {
     history = git(repo.root, ['rev-list', '--first-parent', 'HEAD']).split('\n')
