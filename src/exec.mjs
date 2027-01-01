@@ -1,0 +1,38 @@
+import { execFileSync } from 'node:child_process'
+
+// A problem the user can act on: printed without a stack trace, exit code 2.
+export class UserError extends Error {}
+
+const NETWORK = /unable to access|Recv failure|Could not resolve|timed out|connection (was )?reset|early EOF|hung up|TLS|HTTP 50\d|error connecting/i
+const RETRIES = 3
+
+// Test seam: IMPERIUS_CLAUDE_CMD and IMPERIUS_GH_CMD hold a JSON array that replaces the program.
+// On Windows `claude` may be a .cmd file, which only a shell can start. Arguments that go through
+// that shell must be constants or validated identifiers; free text travels on stdin.
+export function tool(name) {
+  const custom = process.env[`IMPERIUS_${name.toUpperCase()}_CMD`]
+  if (custom) {
+    const [cmd, ...prefix] = JSON.parse(custom)
+    return { cmd, prefix, shell: false }
+  }
+  return { cmd: name, prefix: [], shell: name === 'claude' && process.platform === 'win32' }
+}
+
+// Runs a program and returns its trimmed stdout. Only git and gh are retried, and only when the
+// network drops: repeating the same push or status is harmless.
+export function run(name, args, options = {}) {
+  const { cmd, prefix, shell } = tool(name)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return execFileSync(cmd, [...prefix, ...args], {
+        encoding: 'utf8', maxBuffer: 256 << 20, windowsHide: true, shell,
+        stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], ...options,
+      }).trimEnd()
+    } catch (error) {
+      if (attempt === RETRIES || !['git', 'gh'].includes(name) || !NETWORK.test(String(error.stderr))) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, (attempt + 1) * 2000)
+    }
+  }
+}
+
+export const git = (dir, args, options) => run('git', ['-C', dir, ...args], options)
