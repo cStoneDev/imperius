@@ -122,7 +122,7 @@ test('starts from a clean tree but keeps ignored files', linux, () => {
 })
 
 const alive = (text) => readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).some((pid) => {
-  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').includes(text) } catch { return false }
+  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim() === text } catch { return false }
 })
 async function gone(text) {
   for (let i = 0; i < 20 && alive(text); i++) await sleep(25)
@@ -213,9 +213,9 @@ test('does not collect artifacts from an earlier run', linux, () => {
 })
 
 test('passes IMPERIUS_FILTER and env', linux, () => {
-  const tasks = { test: 'echo "$IMPERIUS_FILTER|$COLOR|${IMPERIUS_FILTER-unset}"' }
+  const tasks = { test: 'echo "$IMPERIUS_FILTER|$SHADE|${IMPERIUS_FILTER-unset}"' }
   const repo = makeRepo()
-  const filtered = launch(repo, { env: { COLOR: 'deep blue' }, tasks }, { plan: { filter: 'a "b" $c' } })
+  const filtered = launch(repo, { env: { SHADE: 'deep blue' }, tasks }, { plan: { filter: 'a "b" $c' } })
   assert.equal(filtered.result.steps[0].tail, 'a "b" $c|deep blue|a "b" $c')
   assert.equal(launch(repo, { tasks }).result.steps[0].tail, '||unset')
 })

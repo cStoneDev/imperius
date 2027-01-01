@@ -33,7 +33,8 @@ function call(command, args, options = {}) {
   const timeout = options.timeout ?? deadline - Date.now()
   if (timeout <= 0) throw outOfTime()
   try {
-    return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20, killSignal: 'SIGKILL', ...options, timeout }).trim()
+    const output = execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20, killSignal: 'SIGKILL', ...options, timeout })
+    return output ? output.trim() : ''
   } catch (error) {
     if (!options.timeout && Date.now() >= deadline) throw outOfTime()
     const detail = String(error.stderr || error.message).trim().split('\n').slice(-5).join('\n')
@@ -108,7 +109,7 @@ async function takeOver() {
   const file = join(home, 'run.json')
   let last = null
   try { last = JSON.parse(readFileSync(file, 'utf8')) } catch { /* nobody before, or it ended well */ }
-  if (last?.run && last.run !== RUN) {
+  if (last?.run) {
     const read = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
     // The saved pid may belong to someone else by now, so its command line must match too.
     const isRunner = () => { const args = read(last.pid, 'cmdline'); return args.includes(last.run) && args.some((arg) => basename(arg) === last.script) }
@@ -122,7 +123,8 @@ async function takeOver() {
       for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
       await sleep(20)
     }
-    if (dirname(last.temp) === tmpdir() && basename(last.temp).startsWith('imperius-run-')) rmSync(last.temp, { recursive: true, force: true })
+    const old = String(last.temp)
+    if (dirname(old) === tmpdir() && basename(old).startsWith('imperius-run-')) rmSync(old, { recursive: true, force: true })
   }
   mkdirSync(home, { recursive: true })
   writeFileSync(`${file}.new`, JSON.stringify({ run: RUN, pid: process.pid, script: basename(process.argv[1]), temp }))
