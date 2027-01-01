@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { connect, dispatch, firstPrompt, forget, launchSystem, listSessions, order, parseSessionId } from '../src/session.mjs'
@@ -176,6 +176,15 @@ test('acquire stops waiting when aborted', async () => {
 })
 
 const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
+
+test('a lock older than any run is free even if its pid is in use', async () => {
+  const locks = join(process.env.IMPERIUS_HOME, 'locks', 'old')
+  mkdirSync(locks, { recursive: true })
+  writeFileSync(join(locks, '1'), String(process.ppid))
+  const past = new Date(Date.now() - 4 * 3600000)
+  utimesSync(join(locks, '1'), past, past)
+  ;(await acquire('old', { signal: AbortSignal.timeout(2000), poll: 10 }))()
+})
 
 test('a lock left by a dead process is recovered by one process at a time', async () => {
   const locks = join(process.env.IMPERIUS_HOME, 'locks', 'k')

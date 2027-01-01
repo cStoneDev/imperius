@@ -1,0 +1,24 @@
+# Imperius
+
+> Runs a project's tests, builds, end-to-end tests and pull request checks in a Claude Code cloud session, on the files as they are on disk, and brings back a verdict.
+
+## Set it up for a user
+
+1. Check the requirements: Node.js 22 or later, git, the GitHub CLI signed in, Claude Code signed in with a claude.ai account, and a repository whose `origin` is on github.com.
+2. Install the plugin: `claude plugin marketplace add cStoneDev/imperius`, then `claude plugin install imperius@imperius`. To have the command in the terminal as well: `npm install --global imperius`.
+3. In the user's repository run `imperius init`. Compare the proposed `imperius.json` with the project's real CI and fix the commands. Never put secrets in it: it is committed to git.
+4. Run `imperius doctor` and solve what it reports as MISSING.
+5. Run one short task. The first run creates a cloud session, and Claude Code may ask the user to trust a folder. Only the user can answer. On Windows the question is in a minimized window.
+
+## Rules
+
+- Exit code 0 passed, 1 failed, 2 could not check. Never report 2 as passed.
+- Run it in the background and do not poll. Put all the tasks you need in one command.
+- Never add `--allow-public` unless the user accepts that their uncommitted code and logs will be visible to anyone.
+- Run `imperius prs` only when asked: it publishes commit statuses.
+- If the session cannot be created automatically, give the user the command it prints, then run `imperius connect <link>`.
+
+## Docs
+
+- [Reference](https://github.com/cStoneDev/imperius/blob/main/docs/reference.md): requirements, commands, `imperius.json`, pull requests, privacy and limits
+- [Skill](https://github.com/cStoneDev/imperius/blob/main/skills/imperius/SKILL.md): how an agent uses it day to day

@@ -1,0 +1,250 @@
+# Imperius reference
+
+[Back to the README](../README.md) · [Español](reference.es.md)
+
+## Requirements
+
+- Windows, Linux or macOS, with Node.js 22 or later and git.
+- [Claude Code](https://code.claude.com/docs/en/overview), signed in with a claude.ai account on a plan that includes [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web).
+- The [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+- A repository on github.com with a remote named `origin`, where you can push and delete branches named `imperius/*`.
+- Cloud sessions with access to that repository. To grant it, install the Claude GitHub App or run `/web-setup` in Claude Code. See [GitHub authentication options](https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options).
+
+## Install
+
+### As a Claude Code plugin
+
+In a Claude Code session:
+
+```text
+/plugin marketplace add cStoneDev/imperius
+/plugin install imperius@imperius
+```
+
+Or from your shell:
+
+```bash
+claude plugin marketplace add cStoneDev/imperius
+claude plugin install imperius@imperius
+```
+
+The plugin includes the command, so it works without the npm package. Ask Claude to check your changes, or type `/imperius:imperius ci`.
+
+### From npm
+
+To use `imperius` in your own terminal:
+
+```bash
+npm install --global imperius
+```
+
+The examples below use this form. With the plugin alone, type `/imperius:imperius` followed by the same arguments.
+
+## First steps
+
+1. In your repository, create `imperius.json` and review the commands it proposes:
+
+   ```bash
+   imperius init
+   ```
+
+2. Check that everything is in place. This sends nothing:
+
+   ```bash
+   imperius doctor
+   ```
+
+3. Run a task:
+
+   ```bash
+   imperius test
+   ```
+
+The first run creates a cloud session. Claude Code may ask whether you trust a folder named `worktrees/<owner>-<repository>-<id>`: it is a clean checkout of your default branch that Imperius keeps in its own data folder. Imperius never answers for you. On Windows the question appears in a minimized window. On Linux and macOS, run `claude` once in the folder shown, accept, and repeat the command.
+
+`doctor` cannot see whether cloud sessions have access to your repository. The first run will tell you.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `imperius init` | Creates `imperius.json` for this project. It never overwrites one. |
+| `imperius doctor` | Checks Node.js, git, Claude Code, the GitHub CLI, the repository and `imperius.json`. |
+| `imperius <task...>` | Runs one or more tasks, for example `imperius test build`. |
+| `imperius ci` | Runs the tasks listed in `ci`. `imperius ci e2e` adds another. |
+| `imperius prs [numbers]` | Checks [pull requests](#pull-requests). |
+| `imperius connect <link>` | Uses a [cloud session you created](#connect-the-manual-way). |
+| `imperius close` | Lists the cloud sessions to archive. |
+
+| Option | What it does |
+|---|---|
+| `--filter TEXT` | Reaches your tasks as the variable `IMPERIUS_FILTER`. Your commands decide how to use it. |
+| `--allow-public` | Allows a run on a public repository. Read [Privacy](#privacy) first. |
+| `--dependabot` | With `prs`, includes Dependabot pull requests. |
+| `--all` | With `close`, lists the sessions of every repository. |
+| `--done` | With `close`, forgets the listed sessions. |
+| `--help`, `--version` | Show the help or the version. |
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Passed |
+| `1` | Something failed |
+| `2` | It could not be checked |
+
+The output has one line per task, the end of the log of each failure and the folder with the full logs and artifacts.
+
+## `imperius.json`
+
+It lives in the root of the repository and is committed to git.
+
+```json
+{
+  "install": "npm ci",
+  "services": ["postgres"],
+  "env": { "NODE_ENV": "test" },
+  "tasks": {
+    "test": "npm test",
+    "build": "npm run build",
+    "e2e": { "run": "npx playwright test", "timeout": 30 }
+  },
+  "ci": ["test", "build"],
+  "artifacts": ["test-results/**/*.png"],
+  "timeout": 60,
+  "statusContext": "imperius"
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `tasks` | Required | Names and commands. A task is a command, or `{ "run", "timeout" }` with the limit in minutes: 20 by default. Names use lowercase letters, digits and dashes. |
+| `ci` | Every task | Tasks that `imperius ci` and `imperius prs` run. |
+| `install` | None | Command that runs before the tasks. If it fails, no task runs. It is skipped while your lockfiles and manifests do not change, so put database migrations in a task. |
+| `services` | None | `postgres`, `redis` or both. Your commands receive `DATABASE_URL` and `REDIS_URL`. |
+| `env` | None | Variables for your commands. For test values only: this file is in git. |
+| `artifacts` | None | Patterns of files to bring back. Only files written by the tasks of that run are collected. |
+| `timeout` | `60` | Limit for the whole run, in minutes. |
+| `statusContext` | `"imperius"` | Name of the commit status on pull requests. `prs` reads it from the default branch. |
+
+- Time limits go from 1 to 110 minutes. A task that reaches its own limit fails. A run that reaches the total limit ends with `2`.
+- Commands run with `bash` in the root of the repository, on Linux, whatever your system is. `CI=true` is set.
+- Tasks run in order, and a failure does not stop the next ones.
+- An unknown key or a wrong value is an error before anything is sent.
+- These names are reserved: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `help`, `version`, `install` and `merge`.
+- The installation is reused in the same cloud machine while the install command, `env`, the Node.js version, the lockfiles and the manifests such as `package.json` do not change. Without a lockfile it always runs.
+- Artifacts over 50 MB each, or 200 MB in total, are left out with a warning.
+
+Other services can be started inside a task, for example with Docker. The [Claude Code documentation](https://code.claude.com/docs/en/cloud-environments#installed-tools) lists what the cloud machine includes.
+
+## Pull requests
+
+```bash
+imperius prs          # open ones without a verdict yet
+imperius prs 12 15    # exactly these, even if they already have one
+```
+
+- Each pull request is merged into its base in the cloud, and the tasks in `ci` run on the result.
+- `imperius.json` is read from the base branch, so a pull request cannot weaken its own checks.
+- Your computer publishes the result with `gh`, as a commit status on the exact commit that was checked. If the pull request receives another commit before it is fetched in the cloud, the result is `2` and nothing is published.
+- They run one at a time, and each status is published when its run ends. An interruption does not lose the earlier ones.
+- Without numbers, drafts, Dependabot and forks are skipped. Pull requests from forks are never checked: their code would run with access to your repository.
+- The status stays when the base branch moves on. To check again, give the number.
+
+The status comes from a run you started, under your GitHub account. It does not replace CI that runs on its own.
+
+## `connect`: the manual way
+
+Claude Code only creates cloud sessions from a real terminal. Imperius opens a minimized window on Windows and a pseudoterminal, with `script`, on Linux and macOS. **Automatic creation is experimental on Linux and macOS.** It may also stop working on any system if Claude Code changes.
+
+If no session is ready in two minutes, Imperius prints the exact command to create one by hand and exits with `2`. Run it, copy the link and connect it from your repository:
+
+```bash
+imperius connect https://claude.ai/code/session_...
+```
+
+A connected session works the same on the three systems. It is used when there is no automatic session already in use, until it stops accepting messages or you forget it.
+
+## How it works
+
+1. Imperius builds a commit with the files on your disk, using a separate git index. Its parent is the last commit of your branch that is already on GitHub. Local commits you have not pushed travel as content, not as history.
+2. It adds the runner and the plan, and pushes them to a temporary branch, `imperius/<run>`.
+3. It asks the cloud session to start the runner. The session is told not to edit, commit or diagnose anything.
+4. The runner installs, starts the services, runs the tasks and pushes the result to `imperius/<run>-r`.
+5. Your computer downloads the result and deletes both branches. Branches left behind by an interruption are deleted by a later run, once they are a day old.
+
+The verdict comes from the exit codes of your commands, not from what the model says.
+
+Each local Claude Code session uses its own cloud session per repository. A normal terminal uses one per repository. Runs that share a session take turns.
+
+Cloud sessions can only be archived on the web. `imperius close` lists the links. After archiving them, run `imperius close --done`.
+
+Sessions, results and the clean checkout are kept in `%LOCALAPPDATA%\imperius` on Windows, `~/Library/Application Support/imperius` on macOS and `~/.local/state/imperius` on Linux. Old results are not deleted for you.
+
+## Privacy
+
+- **What leaves your computer.** The repository files, with your uncommitted changes, go to GitHub in a temporary branch and from there to your cloud session. Logs and artifacts come back the same way.
+- **Public repositories.** Anyone can see those branches while they exist. Imperius refuses to run there unless you add `--allow-public`, and that cannot be set in `imperius.json`.
+- **Private files are detected by name, not by content.** The run stops for new or changed files such as `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.tfvars`, SSH keys and credential files. A password inside any other file is not detected. Files that are already on GitHub and have not changed are not reported.
+- **If a secret was sent, rotate it.** Deleting a branch does not remove its commits from GitHub immediately.
+- **Your Claude account.** Imperius runs the official `claude` program with your own sign-in. It does not read or store your credentials.
+
+### Other services that react to branches
+
+The temporary commits carry `[skip ci]`, which GitHub Actions honors for the `push` and `pull_request` events. Workflows that start on other events, such as `create` or `delete`, can still run.
+
+Hosting services may try to deploy the temporary branches. To exclude them:
+
+**Vercel**, in `vercel.json`:
+
+```json
+{
+  "git": {
+    "deploymentEnabled": { "imperius/*": false }
+  }
+}
+```
+
+**Netlify**, only if you deploy all branches. Under branch deploys, choose individual branches, or add this to `netlify.toml`:
+
+```toml
+[build]
+  ignore = 'case "$BRANCH" in imperius/*) exit 0 ;; *) exit 1 ;; esac'
+```
+
+An `ignore` command replaces Netlify's own detection of unchanged sites: with this one, every other branch is always built.
+
+Both services read the file from the branch they are about to deploy, so commit it first.
+
+## Limits
+
+- **Not official.** Imperius is an independent project. It is not made, endorsed or supported by Anthropic.
+- **It uses your plan.** Cloud sessions count toward the usage limits of your Claude plan. Waiting for the result does not: your computer only asks git.
+- **Individual use.** Anthropic states that the advertised limits of its plans [assume ordinary, individual usage](https://code.claude.com/docs/en/legal-and-compliance#usage-policy). Use Imperius to check your own work, with your own account. Read the [legal terms](https://code.claude.com/docs/en/legal-and-compliance) and decide whether your use fits.
+- **It depends on a feature that may change.** A Claude Code update can break it.
+- **Network.** The [network access](https://code.claude.com/docs/en/cloud-environments#network-access) of your cloud environment applies. If a download is blocked, for example the Playwright browsers, allow its domain there.
+- **Machine.** Anthropic documents [approximate limits](https://code.claude.com/docs/en/cloud-environments#resource-limits) of 4 vCPUs, 16 GB of memory and 30 GB of disk.
+- **Ignored files survive between runs** in the same cloud machine, as `node_modules` does. A cache in an ignored folder can influence the next run.
+- **Not supported:** submodules, Git LFS, pull requests from forks, git servers other than github.com, and runs that need several repositories.
+- **No secrets.** There is no mechanism to send them to the tasks.
+
+## Development
+
+Imperius has no dependencies. To run its tests:
+
+```bash
+npm test
+```
+
+The runner tests need Linux, and the service tests also need root, PostgreSQL and Redis. They are skipped elsewhere.
+
+## Evidence
+
+Each claim names the automated test behind it.
+
+| Benefit | How | Evidence |
+|---|---|---|
+| **It checks code you have not committed** | Edits and new files are included. Ignored files are not. | [snapshot includes edits and untracked files, skips ignored ones](../test/snapshot.test.mjs) |
+| **It does not touch your work** | Your branch, your index and your files stay as they were. | [snapshot leaves HEAD, index and files untouched](../test/snapshot.test.mjs) |
+| **Pull requests are checked already merged** | Each one is merged into its base first. A conflict counts as a failure. | [pr merges into base](../test/runner.test.mjs), [pr conflict is a failed step named merge](../test/runner.test.mjs) |
+| **Unchecked never means passed** | A lost, incomplete or contradictory result has its own exit code, `2`, and publishes no status. | [exitCode](../test/results.test.mjs), [publish says nothing when it could not check](../test/pulls.test.mjs) |
+| **Files that look private stop the run** | If a new or changed file is named like a secret, nothing is sent. | [refuses private files that are untracked](../test/snapshot.test.mjs), [refuses private files committed locally but never pushed](../test/snapshot.test.mjs) |
+| **Each run starts with an empty database** | If you ask for PostgreSQL or Redis, they are ready before your tasks start. | [postgres gives an empty database per run](../test/runner.test.mjs), [redis is empty per run](../test/runner.test.mjs) |

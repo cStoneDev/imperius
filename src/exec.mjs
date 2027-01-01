@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
 
+// Inside a git hook these point git at the user's own worktree and index, whatever folder we ask for.
+for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_SHALLOW_FILE', 'GIT_GRAFT_FILE', 'GIT_REPLACE_REF_BASE', 'GIT_NO_REPLACE_OBJECTS']) delete process.env[name]
+// Windows would otherwise prefer a git.exe or claude.cmd lying in the repository over the real one.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
+// Only github.com is supported, even if gh is set up for another server.
+process.env.GH_HOST = 'github.com'
+
 // A problem the user can act on: printed without a stack trace, exit code 2.
 export class UserError extends Error {}
 

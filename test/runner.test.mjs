@@ -105,6 +105,10 @@ test('install repeats only when its inputs change', linux, () => {
   write(repo.root, 'package-lock.json', '2')
   repo.git('commit', '-qam', 'lock')
   assert.deepEqual(again({ install: `${settings.install} # new` }), ['install', 'test'])
+  write(repo.root, 'web/package.json', '{}')
+  repo.git('add', '-A')
+  repo.git('commit', '-qm', 'manifest in a subfolder')
+  assert.deepEqual(again({ install: `${settings.install} # new` }), ['install', 'test'])
   assert.deepEqual(again({ install: `${settings.install} # new`, tasks: { test: 'rm -r deps' } }), ['test'])
   assert.deepEqual(again({ install: `${settings.install} # new` }), ['install', 'test'], 'what it installed is gone')
 })
@@ -193,8 +197,8 @@ test('collects artifacts', linux, () => {
 })
 
 test('artifact names are safe to download on Windows', linux, () => {
-  const { files } = launch(makeRepo(), { artifacts: ['out'], tasks: { test: "mkdir out && echo x > 'out/10:30 a?.txt'" } })
-  assert.deepEqual(files.filter((f) => f.startsWith('artifacts/')), ['artifacts/out/10_30 a_.txt'])
+  const { files } = launch(makeRepo(), { artifacts: ['out'], tasks: { test: "mkdir out && echo x > 'out/10:30 a?.txt' && echo x > out/aux.txt" } })
+  assert.deepEqual(files.filter((f) => f.startsWith('artifacts/')), ['artifacts/out/10_30 a_.txt', 'artifacts/out/_aux.txt'])
 })
 
 test('never collects from outside the repository', linux, () => {

@@ -22,6 +22,8 @@ function held(file) {
   try {
     const text = readFileSync(file, 'utf8')
     if (text === 'free') return false
+    // No run lasts this long: its owner died and another program may have its pid now.
+    if (Date.now() - statSync(file).mtimeMs > 3 * 3600000) return false
     const pid = Number(text)
     // Empty: its owner has created it and is about to write the pid.
     if (!Number.isInteger(pid) || pid <= 0) return Date.now() - statSync(file).mtimeMs < 10000

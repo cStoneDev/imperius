@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -85,4 +86,36 @@ test('cleanWorktree gives each clone its own folder and rebuilds a deleted one',
   rmSync(dir, { recursive: true, force: true })
   assert.equal(cleanWorktree(openRepo(first.root)), dir)
   assert.ok(existsSync(join(dir, 'README.md')))
+})
+
+test('openRepo refuses an origin that also pushes somewhere else', () => {
+  const { root, git } = setup()
+  git('config', '--add', 'remote.origin.pushurl', 'https://github.com/acme/demo.git')
+  assert.equal(openRepo(root).slug, 'acme/demo')
+  git('config', '--add', 'remote.origin.pushurl', 'https://gitlab.com/acme/demo.git')
+  assert.throws(() => openRepo(root), (e) => e instanceof UserError && /git remote -v/.test(e.message))
+  git('config', '--unset-all', 'remote.origin.pushurl')
+  git('config', '--add', 'remote.origin.url', 'https://github.com/acme/public-mirror.git')
+  assert.throws(() => openRepo(root), UserError)
+})
+
+test('cleanWorktree leaves the other worktrees of the user registered', () => {
+  const { dir, root, git } = setup()
+  git('worktree', 'add', '-q', join(dir, 'unplugged'))
+  rmSync(join(dir, 'unplugged'), { recursive: true, force: true })
+  cleanWorktree(openRepo(root))
+  assert.match(git('worktree', 'list', '--porcelain'), /unplugged/)
+})
+
+test('git hook variables and programs in the current folder are ignored', () => {
+  const { root, dir, git } = setup()
+  cleanWorktree(openRepo(root))
+  write(root, 'staged.txt', 'x')
+  git('add', 'staged.txt')
+  const code = `const { cleanWorktree, openRepo } = await import(${JSON.stringify(new URL('../src/repo.mjs', import.meta.url).href)}); cleanWorktree(openRepo(process.cwd()))`
+  for (const name of ['git.cmd', 'gh.cmd', 'claude.cmd']) write(root, name, `@echo ran> "${join(dir, 'ran.txt')}"\r\n`)
+  execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, env: { ...process.env, GIT_DIR: join(root, '.git'), GIT_INDEX_FILE: join(root, '.git', 'index') }, stdio: 'pipe' })
+  assert.match(git('status', '--porcelain'), /^A {2}staged\.txt/)
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'main')
+  assert.ok(!existsSync(join(dir, 'ran.txt')))
 })

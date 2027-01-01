@@ -112,12 +112,14 @@ export function summarize(result, dir) {
   return lines.join('\n')
 }
 
-// 0 passed, 1 failed, 2 could not check. Anything inconsistent counts as not checked.
-export function exitCode(result) {
+// 0 passed, 1 failed, 2 could not check. Anything inconsistent counts as not checked, and so does
+// a pass that lacks one of the requested tasks.
+export function exitCode(result, tasks = []) {
   const { ok, error, steps } = result
   if (error != null || !Array.isArray(steps) || steps.length === 0) return 2
   if (!steps.every((step) => typeof step?.ok === 'boolean')) return 2
   const passed = steps.every((step) => step.ok)
   if (ok !== passed) return 2
+  if (passed && !tasks.every((name) => steps.some((step) => step.name === name))) return 2
   return passed ? 0 : 1
 }

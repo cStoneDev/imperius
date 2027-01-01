@@ -50,7 +50,7 @@ const pulls = ${JSON.stringify(pulls)}, statuses = ${JSON.stringify(statuses)}
 const path = args.find((a) => a.startsWith('repos/')) ?? ''
 const print = (x) => console.log(JSON.stringify(x))
 if (args[0] === 'auth' || args[0] === '--version') console.log('fine')
-else if (path === 'repos/acme/demo') print({ default_branch: 'main', private: ${!options.isPublic} })
+else if (path === 'repos/acme/demo') print({ full_name: process.env.FAKE_RENAMED ?? 'acme/demo', default_branch: 'main', private: ${!options.isPublic} })
 else if (/pulls\\/\\d+$/.test(path)) print(pulls.find((p) => path.endsWith('/' + p.number)))
 else if (path.includes('/pulls?')) print(pulls)
 else if (path.includes('/statuses?')) print(statuses[path.split('/')[4]] ?? [])
@@ -134,6 +134,15 @@ test('abort while waiting removes the branches and frees the session', async () 
   assert.match(text, /Interrupted/)
   assert.equal(t.branches(), '')
   ;(await acquire(SESSION, { signal: AbortSignal.timeout(2000) }))()
+})
+
+test('a renamed repository is an error, not an empty list of pull requests', async () => {
+  const t = await setup()
+  process.env.FAKE_RENAMED = 'acme/renamed'
+  const { code, text } = await t.call(['prs'])
+  delete process.env.FAKE_RENAMED
+  assert.equal(code, 2)
+  assert.match(text, /acme\/renamed/)
 })
 
 test('init creates the file once', async () => {

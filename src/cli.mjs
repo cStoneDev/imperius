@@ -89,7 +89,7 @@ export async function runOnce({ repo, filter = null, signal, out, every }, { com
     signal?.throwIfAborted()
     if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See https://claude.ai/code/${session.id}`)
     const { dir, result } = download(repo, run)
-    const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result)
+    const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result, tasks)
     out(summarize(result, dir))
     out(`${VERDICT[code]} in ${result.minutes} min`)
     return { code, result }
@@ -109,7 +109,9 @@ async function runTasks(context, names) {
   try { text = readFileSync(join(repo.root, FILE), 'utf8') } catch { throw new UserError(`There is no ${FILE} in ${repo.root}. Run imperius init.`) }
   const config = parseConfig(text)
   const tasks = expand(names, config)
-  return (await runOnce(context, { commit: snapshot(repo).commit, tasks, config })).code
+  const { commit, hidden } = snapshot(repo)
+  if (hidden.length) context.out(`WARNING Not included, because git is set to ignore changes in them: ${hidden.join(', ')}`)
+  return (await runOnce(context, { commit, tasks, config })).code
 }
 
 // The configuration comes from the base branch, so a pull request cannot weaken its own checks.

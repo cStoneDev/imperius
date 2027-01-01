@@ -173,3 +173,38 @@ test('cleanOld removes branches older than a day and nothing else', () => {
   assert.deepEqual(inRemote('for-each-ref', '--format=%(refname:short)', 'refs/heads/imperius').split('\n').sort(),
     [recent, 'imperius/other'].sort())
 })
+
+test('snapshot leaves the remote branches and tags the user has', () => {
+  const { git, repo, inRemote } = setup()
+  git('push', '-q', 'origin', 'main:old')
+  git('fetch', '-q')
+  git('tag', 'mine')
+  inRemote('branch', '-D', 'old')
+  git('config', 'fetch.pruneTags', 'true')
+  snapshot(repo)
+  assert.match(git('branch', '-r'), /origin\/old/)
+  assert.equal(git('tag'), 'mine')
+})
+
+test('commits whose remote branch is gone count as not pushed', () => {
+  const { root, git, repo } = setup()
+  const first = git('rev-parse', 'HEAD')
+  write(root, 'a.txt', 'a')
+  git('add', '-A')
+  git('commit', '-qm', 'second')
+  git('push', '-q', 'origin', 'HEAD:gone')
+  git('fetch', '-q')
+  git('push', '-q', 'origin', '--delete', 'gone')
+  git('update-ref', 'refs/remotes/origin/gone', 'HEAD')
+  assert.equal(snapshot(repo).base, first)
+})
+
+test('snapshot reports edits that git was told to ignore', () => {
+  const { root, git, repo } = setup({ files: { 'README.md': 'demo\n', 'same.txt': 's\n', 'local.json': '{}\n' } })
+  git('update-index', '--assume-unchanged', 'same.txt')
+  git('update-index', '--skip-worktree', 'local.json')
+  write(root, 'local.json', '{"mine":1}\n')
+  const { commit, hidden } = snapshot(repo)
+  assert.deepEqual(hidden, ['local.json'])
+  assert.equal(git('show', `${commit}:local.json`), '{}')
+})

@@ -29,14 +29,16 @@ function withIndex(repo, work) {
 
 // The newest first-parent ancestor of HEAD that origin already has.
 function pushedBase(repo) {
-  git(repo.root, ['fetch', '--quiet', '--prune', '--no-recurse-submodules', 'origin'])
+  git(repo.root, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', 'origin'])
+  // Asked to GitHub itself: the local origin/* may keep branches that are gone.
+  const heads = git(repo.root, ['ls-remote', '--heads', 'origin']).split('\n').filter((line) => line && !line.includes('\trefs/heads/imperius/')).map((line) => line.split('\t')[0])
   let history
   try {
     history = git(repo.root, ['rev-list', '--first-parent', 'HEAD']).split('\n')
   } catch {
     throw new UserError('This repository has no commits yet, so nothing has been pushed.')
   }
-  const unpushed = new Set(git(repo.root, ['rev-list', 'HEAD', '--not', '--remotes=origin']).split('\n'))
+  const unpushed = new Set(git(repo.root, ['rev-list', '--ignore-missing', '--stdin'], { input: `HEAD\n${heads.map((sha) => `^${sha}\n`).join('')}` }).split('\n'))
   const base = history.find((commit) => !unpushed.has(commit))
   if (!base) throw new UserError('Nothing from this branch has been pushed to origin yet. Push a first commit and try again.')
   return base
@@ -61,6 +63,16 @@ export function rejectUnsupported(repo, tree) {
   }
 }
 
+// Files the user told git to ignore changes in (assume-unchanged, skip-worktree) and that do differ.
+function hiddenEdits(repo, indexed) {
+  const flagged = new Map(indexed(['ls-files', '-v', '-s', '-z', '--full-name', ':/']).split('\0').filter((line) => /^(S|[a-z]) /.test(line))
+    .map((line) => { const [meta, path] = line.split('\t'); return [path, meta.split(' ')[2]] })
+    .filter(([path]) => !path.includes('\n') && existsSync(join(repo.root, path))))
+  if (!flagged.size) return []
+  const hashes = indexed(['hash-object', '--stdin-paths'], { input: [...flagged.keys()].join('\n') }).split('\n')
+  return [...flagged].filter(([, sha], i) => sha !== hashes[i]).map(([path]) => path)
+}
+
 // A commit holding the files as they are on disk now, on top of the last pushed commit. Local
 // commits travel only as content, and HEAD, the index and the files stay as they were.
 export function snapshot(repo) {
@@ -82,7 +94,7 @@ export function snapshot(repo) {
       throw new UserError(`Nothing was sent: these files look private. Remove them or add them to .gitignore (and drop them from any local commit):\n${secrets.join('\n')}`)
     }
     rejectUnsupported(repo, tree)
-    return { commit: indexed(['commit-tree', tree, '-p', base, '-m', 'imperius snapshot [skip ci]']), base }
+    return { commit: indexed(['commit-tree', tree, '-p', base, '-m', 'imperius snapshot [skip ci]']), base, hidden: hiddenEdits(repo, indexed) }
   })
 }
 

@@ -19,6 +19,8 @@ const ARTIFACT_BYTES = 200 << 20
 const REDIS_PORT = 6390
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'uv.lock', 'poetry.lock',
   'Pipfile.lock', 'requirements.txt', 'go.sum', 'Cargo.lock', 'Gemfile.lock', 'composer.lock']
+// Any of these, in any folder, may change what an installation produces.
+const MANIFEST = /(^|\/)(package\.json|pnpm-workspace\.yaml|\.npmrc|\.yarnrc(\.yml)?|\.nvmrc|\.(node|python|ruby)-version|\.tool-versions|pyproject\.toml|setup\.(py|cfg)|Pipfile|[^/]*requirements[^/]*\.txt|go\.mod|Cargo\.toml|Gemfile|composer\.json)$/
 
 for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'FORCE_COLOR', 'IMPERIUS_FILTER']) delete process.env[name]
 process.env.GIT_TERMINAL_PROMPT = '0'
@@ -49,9 +51,13 @@ const out = join(temp, 'out')
 mkdirSync(join(out, 'logs'), { recursive: true })
 const result = { version: 1, run: RUN, ok: false, error: null, minutes: 0, pr: null, steps: [], warnings: [] }
 
+// Windows could not download these names, and git would reject the whole result.
+const portable = (path) => path.split(sep).map((part) => part.replace(/[<>:"|?*\\\x00-\x1f]/g, '_').replace(/[. ]+$/, '_')
+  .replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '_$1')).join(sep)
+
 function record(name, ok, log, { seconds = 0, timedOut = false } = {}) {
   const text = stripVTControlCharacters(log).trimEnd()
-  writeFileSync(join(out, 'logs', `${name}.log`), `${text}\n`)
+  writeFileSync(join(out, 'logs', `${portable(name)}.log`), `${text}\n`)
   result.steps.push({ name, ok, seconds, timedOut, tail: text.split('\n').slice(-TAIL_LINES).join('\n').slice(-TAIL_CHARS) })
   return ok
 }
@@ -189,7 +195,8 @@ async function install(config, work, env) {
   const memory = memoryOf(work)
   const locks = LOCKFILES.filter((file) => existsSync(join(work, file)))
   const hash = createHash('sha256').update(JSON.stringify([config.install, process.version, config.env]))
-  for (const file of locks) hash.update(`\0${file}\0`).update(readFileSync(join(work, file)))
+  const sources = git(work, ['ls-files', '-z']).split('\0').filter((file) => (LOCKFILES.includes(basename(file)) || MANIFEST.test(file)) && existsSync(join(work, file)))
+  for (const file of sources) hash.update(`\0${file}\0`).update(readFileSync(join(work, file)))
   const key = hash.digest('hex')
   try {
     const last = JSON.parse(readFileSync(memory, 'utf8'))
@@ -237,9 +244,6 @@ async function startRedis() {
   }
   return { REDIS_URL: `redis://127.0.0.1:${REDIS_PORT}` }
 }
-
-// Windows could not download these names, and git would reject the whole result.
-const portable = (path) => path.split(sep).map((part) => part.replace(/[<>:"|?*\\\x00-\x1f]/g, '_').replace(/[. ]+$/, '_')).join(sep)
 
 // Copies what the tasks wrote after `since`, and only from inside the repository.
 function collect(work, patterns, since) {

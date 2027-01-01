@@ -9,6 +9,8 @@ const NAME = /^(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/
 const RUN = /^[0-9a-z]{8}-[0-9a-z]{1,12}$/
 const ID = /^(session|cse)_[A-Za-z0-9]{20,64}$/
 const SEND_TIMEOUT = 120000
+// How many times longer to wait when a person has to answer the trust question.
+const PATIENCE = 4
 const CREATE_ARGS = ['--model', 'sonnet', '--effort', 'low', '--cloud']
 const RUNNER_ONLY = 'You are only a test runner: do not edit files, do not commit, do not open or comment on pull requests and do not diagnose failures. If a command cannot start, paste the exact error and stop.'
 
@@ -178,7 +180,7 @@ function openWindow({ cwd, prompt, timeout }) {
   const out = join(dir, 'screen.txt')
   const stop = join(dir, 'stop')
   const { cmd, prefix } = tool('claude')
-  writeFileSync(job, JSON.stringify({ command: [cmd, ...prefix], args: [...CREATE_ARGS, prompt], cwd, out, stop, timeout: timeout + 10000 }))
+  writeFileSync(job, JSON.stringify({ command: [cmd, ...prefix], args: [...CREATE_ARGS, prompt], cwd, out, stop, timeout: timeout * (1 + PATIENCE) + 10000 }))
   const read = () => {
     const [head, ...lines] = readText(out).replace(/^\uFEFF/, '').split(/\r?\n/)
     return { text: lines.join('\n'), done: head === 'done' }
@@ -251,7 +253,10 @@ export async function launchSystem({ cwd, prompt, timeout, signal }) {
       }
       if (!found && !warned && /trust/i.test(text)) {
         warned = true
-        const where = process.platform === 'win32' ? ' Answer in the minimized window.' : ''
+        // Only Windows shows the question in a window that can be answered.
+        const answerable = process.platform === 'win32'
+        if (answerable) end += timeout * PATIENCE
+        const where = answerable ? ` Answer in the minimized window within ${Math.round(timeout * (1 + PATIENCE) / 60000)} minutes.` : ''
         process.stderr.write(`Claude Code is asking whether to trust ${cwd}.${where}\n`)
       }
       if (Date.now() >= end) return text

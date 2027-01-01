@@ -34,6 +34,20 @@ export function parseRemote(url, resolve = sshHost) {
 // `git config` gives the URL as written; `remote get-url` would apply insteadOf rewrites.
 const originUrl = (dir) => git(dir, ['config', '--get', 'remote.origin.url'])
 
+// A push goes to every push URL, after git's own rewrites. All of them must be the repository whose
+// visibility is checked. Paths on this computer are fine: nothing leaves it.
+function checkDestinations(root, slug) {
+  const urls = [['--push', '--all'], ['--all']].flatMap((which) => git(root, ['remote', 'get-url', ...which, 'origin']).split('\n'))
+  for (const url of urls) {
+    if (url.startsWith('file://')) continue
+    let target
+    try { target = parseRemote(url) } catch { /* not GitHub */ }
+    if (!target || `${target.owner}/${target.name}`.toLowerCase() !== slug.toLowerCase()) {
+      throw new UserError(`The origin remote also sends to a place other than ${slug}, where your code could be visible. Check \`git remote -v\`.`)
+    }
+  }
+}
+
 export function openRepo(cwd) {
   let root
   try {
@@ -49,11 +63,15 @@ export function openRepo(cwd) {
   }
   const { owner, name } = parseRemote(url)
   const slug = `${owner}/${name}`
+  checkDestinations(root, slug)
   let info
   try {
     info = JSON.parse(run('gh', ['api', `repos/${slug}`]))
   } catch (error) {
     throw new UserError(`Could not read ${slug} with the GitHub CLI (check \`gh auth status\`): ${String(error.stderr || error.message).trim()}`)
+  }
+  if (info.full_name.toLowerCase() !== slug.toLowerCase()) {
+    throw new UserError(`${slug} is now ${info.full_name}. Update the remote: git remote set-url origin https://github.com/${info.full_name}.git`)
   }
   return { root, owner, name, slug, defaultBranch: info.default_branch, isPublic: !info.private }
 }
@@ -84,7 +102,6 @@ export function cleanWorktree(repo) {
     git(dir, [...quiet, 'checkout', '--quiet', '--force', '--detach', remoteRef])
   } else {
     rmSync(dir, { recursive: true, force: true })
-    git(repo.root, ['worktree', 'prune'])
     git(repo.root, [...quiet, 'worktree', 'add', '--quiet', '--force', '--detach', dir, remoteRef])
   }
   return dir

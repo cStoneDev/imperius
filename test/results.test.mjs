@@ -145,3 +145,9 @@ test('waitFor survives an outage and leaves the event loop free', async () => {
   setTimeout(() => made.git('remote', 'set-url', 'origin', 'https://github.com/acme/demo.git'), 200)
   assert.equal(await waitFor(made.repo, RUN, soon(20000)), true)
 })
+
+test('a pass that lacks a requested task was not checked', () => {
+  const result = { ok: true, error: null, steps: [{ name: 'test', ok: true }] }
+  assert.equal(exitCode(result, ['test']), 0)
+  assert.equal(exitCode(result, ['test', 'build']), 2)
+})
