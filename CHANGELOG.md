@@ -4,6 +4,8 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 
 - `repos`: a task can use other repositories, such as the API of a web application. They are brought from GitHub, or from a folder with `--with`.
@@ -35,5 +37,6 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/cStoneDev/imperius/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cStoneDev/imperius/releases/tag/v0.1.0
