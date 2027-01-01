@@ -4,6 +4,8 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
 ### Added
 
 - **Claude knows your tasks from the start.** When a session begins in a project with an `imperius.json`, the plugin tells Claude in one line which tasks it has. In any other project it says nothing.
@@ -63,7 +65,8 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/cStoneDev/imperius/compare/v0.4.0...v0.9.0
 [0.4.0]: https://github.com/cStoneDev/imperius/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cStoneDev/imperius/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cStoneDev/imperius/compare/v0.1.0...v0.2.0
