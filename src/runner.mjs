@@ -238,6 +238,9 @@ async function startRedis() {
   return { REDIS_URL: `redis://127.0.0.1:${REDIS_PORT}` }
 }
 
+// Windows could not download these names, and git would reject the whole result.
+const portable = (path) => path.split(sep).map((part) => part.replace(/[<>:"|?*\\\x00-\x1f]/g, '_').replace(/[. ]+$/, '_')).join(sep)
+
 // Copies what the tasks wrote after `since`, and only from inside the repository.
 function collect(work, patterns, since) {
   const root = realpathSync(work)
@@ -265,7 +268,7 @@ function collect(work, patterns, since) {
           continue
         }
         total += info.size
-        const target = join(out, 'artifacts', relative(root, path))
+        const target = join(out, 'artifacts', portable(relative(root, path)))
         mkdirSync(dirname(target), { recursive: true })
         copyFileSync(real, target)
       } catch (error) {

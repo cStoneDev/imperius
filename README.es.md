@@ -140,7 +140,7 @@ Está en la raíz del repositorio y se guarda en git.
 |---|---|---|
 | `tasks` | Obligatoria | Nombres y comandos. Una tarea es un comando o `{ "run", "timeout" }`, con el límite en minutos: 20 por defecto. Los nombres llevan minúsculas sin tilde, números y guiones. |
 | `ci` | Todas las tareas | Tareas que ejecutan `imperius ci` e `imperius prs`. |
-| `install` | Ninguno | Comando previo a las tareas. Si falla, no se ejecuta ninguna. |
+| `install` | Ninguno | Comando previo a las tareas. Si falla, no se ejecuta ninguna. Se omite mientras no cambien tus lockfiles, así que pon las migraciones de la base de datos en una tarea. |
 | `services` | Ninguno | `postgres`, `redis` o ambos. Tus comandos reciben `DATABASE_URL` y `REDIS_URL`. |
 | `env` | Ninguna | Variables para tus comandos. Solo para valores de prueba: este archivo está en git. |
 | `artifacts` | Ninguno | Patrones de los archivos que quieres recibir. Solo se recogen los que escriben las tareas de esa ejecución. |

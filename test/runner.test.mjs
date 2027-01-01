@@ -192,6 +192,11 @@ test('collects artifacts', linux, () => {
   assert.match(result.warnings[0], /nothing\/\*\.png/)
 })
 
+test('artifact names are safe to download on Windows', linux, () => {
+  const { files } = launch(makeRepo(), { artifacts: ['out'], tasks: { test: "mkdir out && echo x > 'out/10:30 a?.txt'" } })
+  assert.deepEqual(files.filter((f) => f.startsWith('artifacts/')), ['artifacts/out/10_30 a_.txt'])
+})
+
 test('never collects from outside the repository', linux, () => {
   const outside = tempDir()
   writeFileSync(join(outside, 'secret.txt'), 'secret')

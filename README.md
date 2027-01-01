@@ -140,7 +140,7 @@ It lives in the root of the repository and is committed to git.
 |---|---|---|
 | `tasks` | Required | Names and commands. A task is a command, or `{ "run", "timeout" }` with the limit in minutes: 20 by default. Names use lowercase letters, digits and dashes. |
 | `ci` | Every task | Tasks that `imperius ci` and `imperius prs` run. |
-| `install` | None | Command that runs before the tasks. If it fails, no task runs. |
+| `install` | None | Command that runs before the tasks. If it fails, no task runs. It is skipped while your lockfiles do not change, so put database migrations in a task. |
 | `services` | None | `postgres`, `redis` or both. Your commands receive `DATABASE_URL` and `REDIS_URL`. |
 | `env` | None | Variables for your commands. For test values only: this file is in git. |
 | `artifacts` | None | Patterns of files to bring back. Only files written by the tasks of that run are collected. |
