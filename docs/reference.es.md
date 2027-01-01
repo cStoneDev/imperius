@@ -8,7 +8,7 @@
 - [Claude Code](https://code.claude.com/docs/en/overview), con la sesión iniciada en una cuenta de claude.ai cuyo plan incluya [sesiones en la nube](https://code.claude.com/docs/en/claude-code-on-the-web).
 - La [CLI de GitHub](https://cli.github.com), con la sesión iniciada mediante `gh auth login`.
 - Un repositorio en github.com con un remoto llamado `origin`, donde puedas subir y borrar ramas `imperius/*`.
-- Sesiones en la nube con acceso a ese repositorio. Para darlo, instala la Claude GitHub App o ejecuta `/web-setup` en Claude Code. Consulta las [opciones de autenticación con GitHub](https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options).
+- Sesiones en la nube con acceso a ese repositorio. Para darlo, instala la Claude GitHub App o ejecuta `/web-setup` en Claude Code. Consulta las [opciones de autenticación con GitHub](https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options). Si tienes varias cuentas de GitHub, la que cuenta es la conectada a Claude, que puede no ser la que usa `gh`.
 
 ## Instalación
 

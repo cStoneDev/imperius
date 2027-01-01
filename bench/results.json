@@ -1,0 +1,39 @@
+{
+  "vue": "3.5.13",
+  "machine": "Windows 11, Intel Core i3-7100, 12 GB",
+  "date": "2027-01-01",
+  "local": [
+    {
+      "cpuSeconds": 414.1,
+      "peakMemoryMB": 2184,
+      "wallSeconds": 431.7
+    },
+    {
+      "cpuSeconds": 413.9,
+      "peakMemoryMB": 2372,
+      "wallSeconds": 402.4
+    },
+    {
+      "cpuSeconds": 381.9,
+      "peakMemoryMB": 2270,
+      "wallSeconds": 354.3
+    }
+  ],
+  "imperius": [
+    {
+      "cpuSeconds": 10.4,
+      "peakMemoryMB": 500,
+      "wallSeconds": 162.2
+    },
+    {
+      "cpuSeconds": 10.4,
+      "peakMemoryMB": 499,
+      "wallSeconds": 155
+    },
+    {
+      "cpuSeconds": 10.4,
+      "peakMemoryMB": 503,
+      "wallSeconds": 136.4
+    }
+  ]
+}

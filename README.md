@@ -12,6 +12,13 @@
 </p>
 
 <!-- proof:start -->
+<p align="center"><img src="docs/assets/numbers.svg" alt="97% less CPU time: 6 min 54 s → 10.4 s. 77% less peak memory: 2.2 GB → 500 MB. 61% less total time: 6 min 42 s → 2 min 35 s" width="100%"></p>
+
+<p align="center"><sub>
+
+Installing, type-checking, building and testing [Vue 3.5.13](bench/workload.sh) on Windows 11, Intel Core i3-7100, 12 GB. Median of 3 local and 3 cloud runs, 2027-01-01. [Raw data and how to repeat it](bench/README.md).
+
+</sub></p>
 <!-- proof:end -->
 
 ## Install
@@ -43,6 +50,21 @@ You need Node.js 22, git, the GitHub CLI and Claude Code with a claude.ai accoun
 imperius test       # your code as it is now, even uncommitted
 imperius ci         # everything your project calls CI
 imperius prs        # every open pull request, merged into its base
+```
+
+A real `imperius prs`, shortened. Each verdict also appears on its pull request.
+
+```text
+Pull request #2
+FAIL test (15s)
+    ✖ every proposal is a valid configuration
+PASS package (0s)
+FAILED in 0.3 min
+
+Pull request #1
+PASS test (16s)
+PASS package (0s)
+PASSED in 0.3 min
 ```
 
 ## Trust

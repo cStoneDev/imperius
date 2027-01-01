@@ -8,7 +8,7 @@
 - [Claude Code](https://code.claude.com/docs/en/overview), signed in with a claude.ai account on a plan that includes [cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web).
 - The [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 - A repository on github.com with a remote named `origin`, where you can push and delete branches named `imperius/*`.
-- Cloud sessions with access to that repository. To grant it, install the Claude GitHub App or run `/web-setup` in Claude Code. See [GitHub authentication options](https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options).
+- Cloud sessions with access to that repository. To grant it, install the Claude GitHub App or run `/web-setup` in Claude Code. See [GitHub authentication options](https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options). If you have several GitHub accounts, the one that counts is the one connected to Claude, which may not be the one `gh` uses.
 
 ## Install
 

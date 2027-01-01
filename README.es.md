@@ -12,6 +12,13 @@
 </p>
 
 <!-- proof:start -->
+<p align="center"><img src="docs/assets/numbers.es.svg" alt="97 % menos tiempo de CPU: 6 min 54 s → 10,4 s. 77 % menos memoria máxima: 2,2 GB → 500 MB. 61 % menos tiempo total: 6 min 42 s → 2 min 35 s" width="100%"></p>
+
+<p align="center"><sub>
+
+Instalar, comprobar tipos, compilar y probar [Vue 3.5.13](bench/workload.sh) en Windows 11, Intel Core i3-7100, 12 GB. Mediana de 3 ejecuciones locales y 3 en la nube, 2027-01-01. [Datos y cómo repetirlo](bench/README.md).
+
+</sub></p>
 <!-- proof:end -->
 
 ## Instala
@@ -43,6 +50,21 @@ Necesitas Node.js 22, git, la CLI de GitHub y Claude Code con una cuenta de clau
 imperius test       # tu código tal como está, aunque no tenga commit
 imperius ci         # todo lo que tu proyecto considera CI
 imperius prs        # cada PR abierta, ya fusionada con su base
+```
+
+Un `imperius prs` real, abreviado. Cada veredicto aparece también en su pull request.
+
+```text
+Pull request #2
+FAIL test (15s)
+    ✖ every proposal is a valid configuration
+PASS package (0s)
+FAILED in 0.3 min
+
+Pull request #1
+PASS test (16s)
+PASS package (0s)
+PASSED in 0.3 min
 ```
 
 ## Confía

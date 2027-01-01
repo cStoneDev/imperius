@@ -14,12 +14,15 @@ const less = (before, after) => Math.floor((1 - after / before) * 100)
 
 const TEXT = {
   en: {
+    number: (text) => text,
     readme: 'README.md', image: 'docs/assets/numbers.svg',
     cpu: 'CPU time', mem: 'peak memory', wall: 'total time', less: 'less', more: 'more', on: 'on your computer', here: 'Here', there: 'Imperius',
     head: ['On your computer', 'Running it here', 'With Imperius', 'Difference'],
     what: (r) => `Installing, type-checking, building and testing [Vue ${r.vue}](bench/workload.sh) on ${r.machine}. Median of ${r.local.length} local and ${r.imperius.length} cloud runs, ${r.date}. [Raw data and how to repeat it](bench/README.md).`,
   },
   es: {
+    // 10.4 s and 97% are written 10,4 s and 97 % in Spanish.
+    number: (text) => text.replace(/(\d)\.(\d)/g, '$1,$2').replace('%', ' %'),
     readme: 'README.es.md', image: 'docs/assets/numbers.es.svg',
     cpu: 'tiempo de CPU', mem: 'memoria máxima', wall: 'tiempo total', less: 'menos', more: 'más', on: 'en tu equipo', here: 'Aquí', there: 'Imperius',
     head: ['En tu equipo', 'Ejecutándolo aquí', 'Con Imperius', 'Diferencia'],
@@ -34,11 +37,11 @@ export function render(results, lang) {
     .map(([name, before, after, show]) => {
       const saved = less(before, after)
       const big = saved >= 0 ? `${saved}%` : `${Math.ceil((after / before - 1) * 100)}%`
-      return { name, before: show(before), after: show(after), big, word: saved >= 0 ? t.less : t.more, share: Math.min(1, after / before) }
+      return { name, before: t.number(show(before)), after: t.number(show(after)), big: t.number(big), word: saved >= 0 ? t.less : t.more, share: Math.min(1, after / before) }
     })
   const tiles = rows.map((r, i) => {
     const x = 48 + i * 404
-    return `<text x="${x}" y="104" font-family="${MONO}" font-size="76" font-weight="700" fill="${r.word === t.less ? '#8FE36B' : '#F3F0E6'}">${r.big}</text>
+    return `<text x="${x}" y="104" font-family="${MONO}" font-size="76" font-weight="700" fill="${r.word === t.less ? '#8FE36B' : '#F3F0E6'}">${r.big.replace(' %', '<tspan dx="14">%</tspan>')}</text>
 <text x="${x}" y="142" font-family="${MONO}" font-size="21" fill="#F3F0E6">${r.word} ${r.name}</text>
 <rect x="${x}" y="172" width="340" height="6" rx="3" fill="#4D5A50"/><rect x="${x}" y="172" width="${Math.max(4, 340 * r.share).toFixed(1)}" height="6" rx="3" fill="#8FE36B"/>
 <text x="${x}" y="210" font-family="${MONO}" font-size="17" fill="#9AA79D">${r.before} → ${r.after}</text>`
