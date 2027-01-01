@@ -197,6 +197,25 @@ imperius connect https://claude.ai/code/session_...
 
 Una sesión conectada funciona igual en los tres sistemas. Se usa cuando no hay ya una automática en uso, hasta que deje de aceptar mensajes o la olvides.
 
+## Codex Cloud, o cualquier máquina por SSH
+
+En lugar de una sesión de Claude, una ejecución puede usar una máquina a la que llegas por SSH. OpenAI da ese acceso a la máquina de cada [tarea de Codex Cloud](https://learn.chatgpt.com/docs/environments/cloud-environments), en sus planes de pago. Para esto no necesitas Claude Code.
+
+1. En Codex, crea una tarea en la nube y pídele que deje instalados git y Node.js 22. Añade PostgreSQL o Redis si tus tareas los usan.
+2. En la app de escritorio, abre esa tarea y elige **Set up SSH**. Ponle un nombre al perfil, como `codex-demo`, y ejecuta la orden que copia, para aceptar la clave de la máquina.
+3. Desde tu repositorio:
+
+```bash
+imperius connect ssh:codex-demo
+imperius ci
+```
+
+- Tu código va directo a esa máquina y el resultado vuelve directo. No se sube ninguna rama a GitHub, así que un repositorio público no necesita `--allow-public`. `prs` sí sigue publicando allí sus estados.
+- No interviene ningún agente: Imperius inicia la orden.
+- La conexión sirve para todas las ejecuciones de este repositorio hasta que conectes otra o ejecutes `imperius close --done`.
+- `postgres` necesita que la conexión entre como root, y PostgreSQL tal como lo instalan Debian y Ubuntu.
+- **Experimental.** Está probado contra un servidor SSH real ([`a run on a machine sends nothing to GitHub and brings the result back`](../test/machine.test.mjs)), todavía no contra una máquina de Codex. No está documentado cuánto tiempo sigue despierta esa máquina sin un turno de Codex activo.
+
 ## Cómo funciona
 
 1. Imperius crea un commit con los archivos de tu disco, usando un índice de git aparte. Su padre es el último commit de tu rama que ya está en GitHub. Los commits locales sin subir viajan como contenido, no como historial.

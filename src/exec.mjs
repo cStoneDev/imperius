@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 
 // Inside a git hook these point git at the user's own worktree and index, whatever folder we ask for.
 for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -14,7 +15,10 @@ export class UserError extends Error {}
 const NETWORK = /unable to access|Recv failure|Could not resolve|timed out|connection (was )?reset|early EOF|hung up|TLS|HTTP 50\d|error connecting/i
 const RETRIES = 3
 
-// Test seam: IMPERIUS_CLAUDE_CMD and IMPERIUS_GH_CMD hold a JSON array that replaces the program.
+// The ssh of Git for Windows does not see the keys kept by the Windows agent, and this one does.
+const WINDOWS_SSH = `${process.env.SystemRoot?.replaceAll('\\', '/')}/System32/OpenSSH/ssh.exe`
+
+// Test seam: IMPERIUS_CLAUDE_CMD, IMPERIUS_GH_CMD and IMPERIUS_SSH_CMD hold a JSON array that replaces the program.
 // On Windows `claude` may be a .cmd file, which only a shell can start. Arguments that go through
 // that shell must be constants or validated identifiers; free text travels on stdin.
 export function tool(name) {
@@ -23,6 +27,7 @@ export function tool(name) {
     const [cmd, ...prefix] = JSON.parse(custom)
     return { cmd, prefix, shell: false }
   }
+  if (name === 'ssh' && process.platform === 'win32' && existsSync(WINDOWS_SSH)) return { cmd: WINDOWS_SSH, prefix: [], shell: false }
   return { cmd: name, prefix: [], shell: name === 'claude' && process.platform === 'win32' }
 }
 

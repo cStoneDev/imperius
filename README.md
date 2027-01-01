@@ -46,7 +46,7 @@ codex plugin add imperius@imperius
 npx skills add cStoneDev/imperius -g -a opencode
 ```
 
-The tests still run in Claude Code's cloud: you need `claude` installed and a claude.ai account. This support is experimental and has not been tried inside those two agents yet.
+The tests run in Claude Code's cloud by default. **With a paid ChatGPT plan, they can run on your Codex Cloud machine instead**: [connect it over SSH](docs/reference.md#codex-cloud-or-any-machine-over-ssh). This support is experimental: it has not been tried inside those two agents or on a Codex machine yet.
 </details>
 
 <details>

@@ -117,7 +117,7 @@ export function withPlan(repo, commit, plan, { companions = [], objects = {}, ru
   }, objects)
 }
 
-const push = (repo, args, env = {}) => git(repo.root, ['push', '--quiet', '--no-verify', '--no-follow-tags', '--no-recurse-submodules', 'origin', ...args], { env: { ...process.env, ...env } })
+const push = (repo, args, env = {}) => git(repo.root, ['push', '--quiet', '--no-verify', '--no-follow-tags', '--no-recurse-submodules', repo.remote ?? 'origin', ...args], { env: { ...process.env, ...repo.env, ...env } })
 
 export function pushBranch(repo, commit, runId, objects) {
   const branch = `imperius/${runId}`
@@ -125,7 +125,10 @@ export function pushBranch(repo, commit, runId, objects) {
   return branch
 }
 
-const remoteBranches = (repo) => git(repo.root, ['ls-remote', 'origin', 'refs/heads/imperius/*'])
+// A machine reached over SSH has no pull requests of its own.
+export const pushPull = (repo, { number, sha }) => push(repo, [`+${sha}:refs/pull/${number}/head`])
+
+const remoteBranches = (repo) => git(repo.root, ['ls-remote', repo.remote ?? 'origin', 'refs/heads/imperius/*'], { env: { ...process.env, ...repo.env } })
   .split('\n').filter(Boolean).map((line) => line.split('\t')[1].replace('refs/heads/', ''))
 
 // Branches that no longer exist are skipped: git would reject the whole push because of them.
