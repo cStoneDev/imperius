@@ -36,7 +36,8 @@ Después, dile a Claude: **«Configura Imperius en este proyecto».**
 <summary>Lo quiero en mi terminal</summary>
 
 ```bash
-npm install --global github:cStoneDev/imperius
+git clone https://github.com/cStoneDev/imperius
+npm install --global ./imperius
 imperius init      # propone un imperius.json
 imperius doctor    # comprueba que todo está listo
 ```

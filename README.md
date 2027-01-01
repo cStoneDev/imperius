@@ -36,7 +36,8 @@ Then tell Claude: **“Set up Imperius in this project.”**
 <summary>I want it in my terminal</summary>
 
 ```bash
-npm install --global github:cStoneDev/imperius
+git clone https://github.com/cStoneDev/imperius
+npm install --global ./imperius
 imperius init      # proposes an imperius.json
 imperius doctor    # checks that everything is in place
 ```

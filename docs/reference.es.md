@@ -35,10 +35,11 @@ El plugin incluye la orden, así que funciona por sí solo. Pídele a Claude que
 Para usar `imperius` en tu propia terminal:
 
 ```bash
-npm install --global github:cStoneDev/imperius
+git clone https://github.com/cStoneDev/imperius
+npm install --global ./imperius
 ```
 
-Los ejemplos siguientes usan esta forma. Si solo tienes el plugin, escribe `/imperius:imperius` seguido de los mismos argumentos.
+Para actualizarla, ejecuta `git pull` en esa carpeta. Los ejemplos siguientes usan esta forma. Si solo tienes el plugin, escribe `/imperius:imperius` seguido de los mismos argumentos.
 
 ## Primeros pasos
 

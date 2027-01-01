@@ -5,7 +5,7 @@
 ## Set it up for a user
 
 1. Check the requirements: Node.js 22 or later, git, the GitHub CLI signed in, Claude Code signed in with a claude.ai account, and a repository whose `origin` is on github.com.
-2. Install the plugin: `claude plugin marketplace add cStoneDev/imperius`, then `claude plugin install imperius@imperius`. To have the command in the terminal as well: `npm install --global github:cStoneDev/imperius`.
+2. Install the plugin: `claude plugin marketplace add cStoneDev/imperius`, then `claude plugin install imperius@imperius`. To have the command in the terminal as well: `git clone https://github.com/cStoneDev/imperius` and `npm install --global ./imperius`, outside the project.
 3. In the user's repository run `imperius init`. Compare the proposed `imperius.json` with the project's real CI and fix the commands. Never put secrets in it: it is committed to git.
 4. Run `imperius doctor` and solve what it reports as MISSING.
 5. Run one short task. The first run creates a cloud session, and Claude Code may ask the user to trust a folder. Only the user can answer. On Windows the question is in a minimized window.
