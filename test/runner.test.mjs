@@ -149,6 +149,11 @@ test('a process left behind does not hold the task', linux, async () => {
   assert.ok(await gone('sleep 100.5'))
 })
 
+test('a server left in another process group does not reach the next task', linux, () => {
+  const { result } = launch(makeRepo(), { tasks: { first: 'setsid sleep 100.6 & sleep 0.3', next: '! pgrep -f "^sleep 100.6"' } })
+  assert.deepEqual(result.steps.map((s) => [s.name, s.ok]), [['first', true], ['next', true]])
+})
+
 test('total timeout is an error', linux, async () => {
   const { result } = launch(makeRepo(), { timeout: 1, tasks: { slow: 'sleep 100.75', next: 'true' } }, { minute: 1500 })
   assert.equal(result.ok, false)

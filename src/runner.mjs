@@ -62,6 +62,31 @@ function record(name, ok, log, { seconds = 0, timedOut = false } = {}) {
   return ok
 }
 
+const readProc = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
+
+// Processes whose environment holds all these values.
+const marked = (...values) => (existsSync('/proc') ? readdirSync('/proc') : [])
+  .filter((pid) => /^\d+$/.test(pid) && Number(pid) !== process.pid)
+  .filter((pid) => { const env = readProc(pid, 'environ'); return values.every((value) => env.includes(value)) })
+  .map(Number)
+
+// Kills what `find` returns until there is nothing left. False if something is still there at the end.
+async function killAll(find) {
+  const giveUp = Date.now() + 10000
+  for (let pids = find(); pids.length; pids = find()) {
+    if (Date.now() > giveUp) return false
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
+    await sleep(20)
+  }
+  return true
+}
+
+// A server that a task leaves in another process group would meet the next task.
+async function runTask(name, { run, timeout }, cwd, env) {
+  await step(name, run, cwd, { ...env, IMPERIUS_TASK: name }, timeout * MINUTE)
+  await killAll(() => marked(`IMPERIUS_RUN=${RUN}`, `IMPERIUS_TASK=${name}`))
+}
+
 // Runs a shell command in its own process group, which never outlives it.
 function step(name, command, cwd, env, limit = Infinity) {
   const left = deadline - Date.now()
@@ -116,19 +141,13 @@ async function takeOver() {
   let last = null
   try { last = JSON.parse(readFileSync(file, 'utf8')) } catch { /* nobody before, or it ended well */ }
   if (last?.run) {
-    const read = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
     // The saved pid may belong to someone else by now, so its command line must match too.
-    const isRunner = () => { const args = read(last.pid, 'cmdline'); return args.includes(last.run) && args.some((arg) => basename(arg) === last.script) }
+    const isRunner = () => { const args = readProc(last.pid, 'cmdline'); return args.includes(last.run) && args.some((arg) => basename(arg) === last.script) }
     const leftovers = () => [
       ...(isRunner() ? [last.pid] : []),
-      ...(existsSync('/proc') ? readdirSync('/proc') : []).filter((pid) => /^\d+$/.test(pid) && read(pid, 'environ').includes(`IMPERIUS_RUN=${last.run}`)).map(Number),
+      ...marked(`IMPERIUS_RUN=${last.run}`),
     ].filter((pid) => pid !== process.pid)
-    const giveUp = Date.now() + 10000
-    for (let pids = leftovers(); pids.length; pids = leftovers()) {
-      if (Date.now() > giveUp) throw new Error(`could not stop the abandoned run ${last.run}`)
-      for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
-      await sleep(20)
-    }
+    if (!(await killAll(leftovers))) throw new Error(`could not stop the abandoned run ${last.run}`)
     const old = String(last.temp)
     if (dirname(old) === tmpdir() && basename(old).startsWith('imperius-run-')) rmSync(old, { recursive: true, force: true })
   }
@@ -327,7 +346,7 @@ async function check(repo) {
   writeFileSync(mark, '')
   const since = statSync(mark).ctimeMs
   try {
-    for (const name of new Set(plan.tasks)) await step(name, config.tasks[name].run, work, env, config.tasks[name].timeout * MINUTE)
+    for (const name of new Set(plan.tasks)) await runTask(name, config.tasks[name], work, env)
   } finally {
     collect(work, config.artifacts, since)
   }
