@@ -79,4 +79,4 @@ Each claim has [a test behind it](docs/reference.md#evidence).
 
 Imperius is independent, not an Anthropic product. Cloud sessions count toward your Claude plan, whose limits [assume ordinary, individual use](https://code.claude.com/docs/en/legal-and-compliance#usage-policy). Your code travels through a temporary branch of your own GitHub repository. Creating the session automatically is experimental on Linux and macOS.
 
-[Reference](docs/reference.md) · [Privacy](docs/reference.md#privacy) · [Limits](docs/reference.md#limits) · [For AI agents](llms.txt) · [MIT license](LICENSE)
+[Reference](docs/reference.md) · [Privacy](docs/reference.md#privacy) · [Limits](docs/reference.md#limits) · [Changelog](CHANGELOG.md) · [For AI agents](llms.txt) · [MIT license](LICENSE)

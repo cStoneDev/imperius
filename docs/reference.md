@@ -168,8 +168,8 @@ A connected session works the same on the three systems. It is used when there i
 1. Imperius builds a commit with the files on your disk, using a separate git index. Its parent is the last commit of your branch that is already on GitHub. Local commits you have not pushed travel as content, not as history.
 2. It adds the runner and the plan, and pushes them to a temporary branch, `imperius/<run>`.
 3. It asks the cloud session to start the runner. The session is told not to edit, commit or diagnose anything.
-4. The runner installs, starts the services, runs the tasks and pushes the result to `imperius/<run>-r`.
-5. Your computer downloads the result and deletes both branches. Branches left behind by an interruption are deleted by a later run, once they are a day old.
+4. The runner installs, starts the services, runs the tasks and pushes the result to `imperius/<run>-r`. An empty branch, `imperius/<run>-s`, tells your computer that it has started.
+5. Your computer downloads the result and deletes the three branches. Branches left behind by an interruption are deleted by a later run, once they are a day old.
 
 The verdict comes from the exit codes of your commands, not from what the model says.
 
@@ -235,6 +235,16 @@ npm test
 ```
 
 The runner tests need Linux, and the service tests also need root, PostgreSQL and Redis. They are skipped elsewhere.
+
+### Releases
+
+Every change is written under "Unreleased" in the [changelog](../CHANGELOG.md), as added, changed, fixed or removed. To prepare a version:
+
+```bash
+node scripts/release.mjs 0.2.0
+```
+
+It moves those notes to the new version and updates the numbers of the package and the plugin. Commit that to `main` and push the tag `v0.2.0`: a workflow runs the tests and publishes the GitHub release with the same notes.
 
 ## Evidence
 

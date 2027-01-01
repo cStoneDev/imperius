@@ -79,4 +79,4 @@ Cada afirmación tiene [una prueba que la respalda](docs/reference.es.md#evidenc
 
 Imperius es independiente, no un producto de Anthropic. Las sesiones en la nube cuentan para tu plan de Claude, cuyos límites [suponen un uso normal e individual](https://code.claude.com/docs/en/legal-and-compliance#usage-policy). Tu código viaja por una rama temporal de tu propio repositorio de GitHub. La creación automática de la sesión es experimental en Linux y macOS.
 
-[Referencia](docs/reference.es.md) · [Privacidad](docs/reference.es.md#privacidad) · [Límites](docs/reference.es.md#límites) · [Para agentes de IA](llms.txt) · [Licencia MIT](LICENSE)
+[Referencia](docs/reference.es.md) · [Privacidad](docs/reference.es.md#privacidad) · [Límites](docs/reference.es.md#límites) · [Cambios](CHANGELOG.md) · [Para agentes de IA](llms.txt) · [Licencia MIT](LICENSE)

@@ -1,0 +1,29 @@
+# Changelog
+
+What is added, changed, fixed or removed in each version of Imperius. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the numbers follow [Semantic Versioning](https://semver.org). Before 1.0.0, a minor version can include changes that break your setup: they are marked **Breaking**.
+
+## [Unreleased]
+
+## [0.1.0] - 2027-01-01
+
+First version.
+
+### Added
+
+- `imperius <task...>` and `imperius ci`: run your tests, builds and any other command in a Claude Code cloud session, with your code as it is now, even uncommitted.
+- `imperius prs`: checks open pull requests merged into their base, and publishes each verdict on GitHub as a commit status.
+- `imperius init` and `imperius doctor`: propose the configuration and check that everything is in place.
+- `imperius connect` and `imperius close`: use a cloud session you created, and list the ones to archive.
+- `imperius.json`: tasks, installation, time limits, variables, and files to bring back.
+- PostgreSQL and Redis ready for your tasks.
+- Private files detected by name before anything is sent, and public repositories refused unless you allow them.
+- Exit codes that tell "failed" (1) from "could not be checked" (2).
+- Claude Code plugin with a skill, and a command for the terminal. Windows, Linux and macOS, with no dependencies.
+
+### Known limits
+
+- Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
+- No submodules, Git LFS or pull requests from forks.
+
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cStoneDev/imperius/releases/tag/v0.1.0

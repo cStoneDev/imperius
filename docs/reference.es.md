@@ -168,8 +168,8 @@ Una sesión conectada funciona igual en los tres sistemas. Se usa cuando no hay 
 1. Imperius crea un commit con los archivos de tu disco, usando un índice de git aparte. Su padre es el último commit de tu rama que ya está en GitHub. Los commits locales sin subir viajan como contenido, no como historial.
 2. Añade el ejecutor y el plan, y los sube a una rama temporal, `imperius/<run>`.
 3. Pide a la sesión en la nube que arranque el ejecutor. La sesión tiene la instrucción de no editar, no hacer commits y no diagnosticar nada.
-4. El ejecutor instala, arranca los servicios, corre las tareas y sube el resultado a `imperius/<run>-r`.
-5. Tu equipo descarga el resultado y borra ambas ramas. Las que deje una interrupción las borra una ejecución posterior, cuando tengan más de un día.
+4. El ejecutor instala, arranca los servicios, corre las tareas y sube el resultado a `imperius/<run>-r`. Una rama vacía, `imperius/<run>-s`, avisa a tu equipo de que ha empezado.
+5. Tu equipo descarga el resultado y borra las tres ramas. Las que deje una interrupción las borra una ejecución posterior, cuando tengan más de un día.
 
 El resultado sale de los códigos de salida de tus comandos, no de lo que diga el modelo.
 
@@ -235,6 +235,16 @@ npm test
 ```
 
 Los tests del ejecutor necesitan Linux, y los de servicios, además, root, PostgreSQL y Redis. En otros sistemas se omiten.
+
+### Versiones
+
+Cada cambio se anota en «Unreleased», en el [historial de cambios](../CHANGELOG.md), como añadido, cambiado, corregido o eliminado. Para preparar una versión:
+
+```bash
+node scripts/release.mjs 0.2.0
+```
+
+Mueve esas notas a la versión nueva y actualiza los números del paquete y del plugin. Haz commit en `main` y sube la etiqueta `v0.2.0`: un flujo de trabajo pasa los tests y publica el release de GitHub con las mismas notas.
 
 ## Evidencias
 
