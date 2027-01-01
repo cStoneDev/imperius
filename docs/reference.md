@@ -28,14 +28,14 @@ claude plugin marketplace add cStoneDev/imperius
 claude plugin install imperius@imperius
 ```
 
-The plugin includes the command, so it works without the npm package. Ask Claude to check your changes, or type `/imperius:imperius ci`.
+The plugin includes the command, so it works on its own. Ask Claude to check your changes, or type `/imperius:imperius ci`.
 
-### From npm
+### In your terminal
 
 To use `imperius` in your own terminal:
 
 ```bash
-npm install --global imperius
+npm install --global github:cStoneDev/imperius
 ```
 
 The examples below use this form. With the plugin alone, type `/imperius:imperius` followed by the same arguments.
