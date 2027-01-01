@@ -22,12 +22,13 @@ If the user invoked this skill with arguments, they are the command: $ARGUMENTS
 | `init` | Creates `imperius.json`. Review its commands with the user |
 | `doctor` | Checks that everything a run needs is in place. It sends nothing |
 | `connect <link>` | Uses a cloud session the user created by hand |
-| `connect ssh:NAME` | Runs on a machine reached over SSH, such as the user's Codex Cloud task, instead of a Claude session. The user creates the SSH profile in the Codex app and gives you its name |
+| `connect codex:ID` | Runs in a Codex Cloud task of the user's ChatGPT plan instead of a Claude session. The user must create that task on the Codex web page, not from the command line, and ask it for `$CODEX_THREAD_ID` |
+| `connect ssh:NAME` | Runs on a machine reached over SSH instead of a Claude session |
 | `close` | Lists the cloud sessions to archive. `--done` forgets them |
 
 Options: `--filter TEXT` reaches the tasks as `IMPERIUS_FILTER` and only has an effect if the project's commands read it. `--dependabot` includes Dependabot pull requests. `--all` makes `close` list every repository.
 
-If that path is empty or still shows a variable, you are not in Claude Code. Use `node <folder of this file>/../../bin/imperius.mjs <command>` if that file exists, and `imperius <command>` otherwise. The cloud machine is Claude Code's, which needs `claude` installed and signed in to claude.ai, unless the user connects another one over SSH.
+If that path is empty or still shows a variable, you are not in Claude Code. Use `node <folder of this file>/../../bin/imperius.mjs <command>` if that file exists, and `imperius <command>` otherwise. The cloud machine is Claude Code's, which needs `claude` installed and signed in to claude.ai, unless the user connects a Codex Cloud task or another machine.
 
 ## Running tasks, `ci` and `prs`
 

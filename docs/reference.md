@@ -197,9 +197,29 @@ imperius connect https://claude.ai/code/session_...
 
 A connected session works the same on the three systems. It is used when there is no automatic session already in use, until it stops accepting messages or you forget it.
 
-## Codex Cloud, or any machine over SSH
+## Codex Cloud
 
-Instead of a Claude session, a run can use a machine you reach over SSH. OpenAI offers that access to the machine of each [Codex Cloud task](https://learn.chatgpt.com/docs/environments/cloud-environments), in its paid plans. You do not need Claude Code for this.
+With a paid ChatGPT plan, the runs can use OpenAI's cloud instead of Claude's. You need the browser and the [Codex command line](https://learn.chatgpt.com/docs/developer-commands), not the desktop app nor Claude Code.
+
+1. On the Codex web page, prepare an environment with your repository. It needs Node.js 22, access to github.com, and PostgreSQL or Redis if your tasks use them.
+2. Create a task in that environment, with this message: `Run echo $CODEX_THREAD_ID and reply only with what it prints`.
+3. In your terminal, from your repository:
+
+```bash
+codex login                # only once
+imperius connect codex:ID  # what the task replied
+imperius ci
+```
+
+- Create the task on the web. The ones created from the command line [cannot write](https://github.com/openai/codex/issues/68605), so they cannot even fetch your code.
+- The code and the result travel in temporary branches, as with Claude, so that environment must be able to push to your repository. On a public one you need `--allow-public`.
+- Each run is a message to that task and spends your plan's allowance. If the command line loses the connection, the run goes on: [`a run in a Codex task survives a lost connection`](../test/codex.test.mjs).
+- The connection is used for every run of this repository until you connect another one or run `imperius close --done`.
+- **Experimental.** It is tested with a simulated Codex, not yet with a real account.
+
+## Any machine over SSH
+
+Instead of a Claude session, a run can use a machine you reach over SSH. OpenAI offers that access to the machine of each [Codex Cloud task](https://learn.chatgpt.com/docs/environments/cloud-environments), in its paid plans. You do not need Claude Code for this, but with Codex you need its desktop app once.
 
 1. In Codex, create a cloud task and ask it to leave git and Node.js 22 installed. Add PostgreSQL or Redis if your tasks use them.
 2. In the desktop app, open that task and choose **Set up SSH**. Give the profile a name, such as `codex-demo`, and run the command it copies, to accept the machine's key.

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { run as runProgram, tool, UserError } from './exec.mjs'
+import { threadOf } from './codex.mjs'
 import { machineName } from './machine.mjs'
 import { acquire, home, readSessions, updateSessions } from './state.mjs'
 
@@ -14,7 +15,7 @@ const PATIENCE = 4
 const CREATE_ARGS = ['--model', 'sonnet', '--effort', 'low', '--cloud']
 const RUNNER_ONLY = 'You are only a test runner: do not edit files, do not commit, do not open or comment on pull requests and do not diagnose failures. If a command cannot start, paste the exact error and stop.'
 
-const urlOf = (id) => (machineName(id) ? id : `https://claude.ai/code/${id}`)
+const urlOf = (id) => (machineName(id) || threadOf(id) ? id : `https://claude.ai/code/${id}`)
 
 // Terminal control sequences: OSC (links, titles), CSI (colors, cursor) and two-character escapes.
 const ANSI = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-_])/g
@@ -50,6 +51,8 @@ export function order(repo, run) {
   return `Run this command in the background with a timeout of 7200000 ms, wait for it to finish without polling and reply only with its last line: ${command}`
 }
 
+export const codexOrder = (repo, run) => `${RUNNER_ONLY} ${order(repo, run).replace(/^.*?last line: /, 'Run this exact command from the repository. It may take up to two hours: keep waiting until it ends, do not start it twice, and reply only with its last line: ')}`
+
 export const firstPrompt = (repo, run) => `${RUNNER_ONLY} ${order(repo, run)}`
 
 // The conversation that runs imperius, in Claude Code, Codex or OpenCode. Each has its own cloud session.
@@ -63,13 +66,15 @@ const save = (key, repo, id) => updateSessions((all) => {
 })
 
 export function connect(repo, link) {
-  const id = machineName(link) ? link : parseSessionId(link)
-  if (!id) throw new UserError('That is not a cloud session link. Copy it from claude.ai/code: it contains session_ or cse_. For a machine reached over SSH, use ssh:NAME.')
+  const thread = threadOf(link)
+  const id = thread ? `codex:${thread}` : machineName(link) ? link : parseSessionId(link)
+  if (!id) throw new UserError('That is not a cloud session link. Copy it from claude.ai/code: it contains session_ or cse_. For a Codex Cloud task, use codex:ID, and for a machine reached over SSH, ssh:NAME.')
   save(linkedKey(repo), repo, id)
   return urlOf(id)
 }
 
-// The machine connected to this repository, which goes before any Claude session.
+// What is connected to this repository that is not Claude. It goes before any Claude session.
+export const connectedThread = (repo) => threadOf(readSessions()[linkedKey(repo)]?.id)
 export const connectedMachine = (repo) => machineName(readSessions()[linkedKey(repo)]?.id)
 
 // Sessions of this local session and the ones connected by hand, or every saved one with `all`.
