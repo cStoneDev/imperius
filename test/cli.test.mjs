@@ -145,6 +145,14 @@ test('a renamed repository is an error, not an empty list of pull requests', asy
   assert.match(text, /acme\/renamed/)
 })
 
+test('a cloud session that never starts the run is reported soon', async () => {
+  const t = await setup({ modes: ['silent'] })
+  const { code, text } = await t.call(['test'], { startWithin: 50 })
+  assert.equal(code, 2)
+  assert.match(text, /has not started[\s\S]*acme\/demo/)
+  assert.equal(t.branches(), '')
+})
+
 test('init creates the file once', async () => {
   const t = await setup()
   assert.equal((await t.call(['init'])).code, 2)

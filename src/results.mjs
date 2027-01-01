@@ -11,9 +11,10 @@ const RUN = /^[0-9a-z]{8}-[0-9a-z]+$/
 const QUERY_TIMEOUT = 60000
 
 // Asynchronous and without retries: the loop is the retry, and `signal` must work at any moment.
-export async function waitFor(repo, run, { deadline, every = 15000, signal }) {
+// `suffixes` are the branches that end the wait: -s when the run starts, -r with its result.
+export async function waitFor(repo, run, { deadline, every = 15000, signal, suffixes = ['-r'] }) {
   const { cmd, prefix } = tool('git')
-  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', 'origin', `refs/heads/imperius/${run}-r`]
+  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', 'origin', ...suffixes.map((suffix) => `refs/heads/imperius/${run}${suffix}`)]
   while (!signal?.aborted) {
     try {
       await promisify(execFile)(cmd, args, {

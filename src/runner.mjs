@@ -287,6 +287,8 @@ async function check(repo) {
   const ref = `refs/imperius/${RUN}`
   git(repo, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/imperius/${RUN}:${ref}`])
   const plan = readPlan(git(repo, ['show', `${ref}:.imperius/plan.json`]))
+  // Tells the computer that is waiting that the run has started.
+  git(repo, ['push', '--quiet', 'origin', `${ref}:refs/heads/imperius/${RUN}-s`])
   const { config, pr } = plan
   result.pr = pr ?? null
   deadline = started + config.timeout * MINUTE

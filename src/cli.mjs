@@ -36,6 +36,7 @@ const OPTIONS = {
 }
 // The cloud session needs some time to start, and the result some time to come back.
 const MARGIN = 10 * 60000
+const START = 5 * 60000
 const VERDICT = ['PASSED', 'FAILED', 'NOT CHECKED']
 
 function parse(argv) {
@@ -76,16 +77,22 @@ function expand(names, config) {
 }
 
 // Sends one commit, waits for its result and removes the temporary branches whatever happens.
-export async function runOnce({ repo, filter = null, signal, out, every }, { commit, tasks, config, pr = null }) {
+export async function runOnce({ repo, filter = null, signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
   const run = `${randomBytes(4).toString('hex')}-${Date.now().toString(36)}`
-  const branches = [`imperius/${run}`, `imperius/${run}-r`]
+  const branches = [`imperius/${run}`, `imperius/${run}-s`, `imperius/${run}-r`]
   let release
   try {
     pushBranch(repo, withPlan(repo, commit, { version: 1, run, config, tasks, filter, pr }), run)
     const session = await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
     release = session.release
     out(`Running ${tasks.join(', ')} in https://claude.ai/code/${session.id}`)
-    const arrived = await waitFor(repo, run, { deadline: Date.now() + config.timeout * 60000 + MARGIN, every, signal })
+    const deadline = Date.now() + config.timeout * 60000 + MARGIN
+    const started = await waitFor(repo, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
+    signal?.throwIfAborted()
+    if (!started) {
+      throw new UserError(`The cloud session has not started the run. Open https://claude.ai/code/${session.id} to see why.\nThe usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done and try again.`)
+    }
+    const arrived = await waitFor(repo, run, { deadline, every, signal })
     signal?.throwIfAborted()
     if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See https://claude.ai/code/${session.id}`)
     const { dir, result } = download(repo, run)
@@ -149,7 +156,7 @@ async function runPulls(context, numbers, dependabot) {
 
 const describe = (error) => clean(error instanceof UserError ? error.message : `Error: ${String(error.stderr || error.stack || error).trim()}`)
 
-export async function main(argv, { cwd = process.cwd(), out = console.log, signal, every } = {}) {
+export async function main(argv, { cwd = process.cwd(), out = console.log, signal, every, startWithin } = {}) {
   try {
     const { values, positionals: [command, ...rest] } = parse(argv)
     if (values.version) {
@@ -179,7 +186,7 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
     if (repo.isPublic && !values['allow-public']) {
       throw new UserError(`${repo.slug} is public. A run pushes a temporary branch, so anyone could see your uncommitted code and the logs. Nothing was sent. To accept that, add --allow-public.`)
     }
-    const context = { repo, filter: values.filter, signal, out, every }
+    const context = { repo, filter: values.filter, signal, out, every, startWithin }
     try { cleanOld(repo) } catch { /* only housekeeping: a later run will do it */ }
     return command === 'prs'
       ? await runPulls(context, rest.map((n) => n.replace(/^#/, '')), values.dependabot)

@@ -8,7 +8,7 @@ import { home } from './state.mjs'
 const PRIVATE = /(^|\/)(\.env(?!\.example$)[^/]*|[^/]*\.(pem|key|p12|pfx)|[^/]*\.tfvars(\.json)?|id_(rsa|dsa|ecdsa|ed25519)|credentials|[^/]*(credentials|service-account)[^/]*\.json)$/i
 
 const DAY = 24 * 60 * 60 * 1000
-const BRANCH = /^imperius\/[0-9a-z]{8}-([0-9a-z]{8})(-r)?$/
+const BRANCH = /^imperius\/[0-9a-z]{8}-([0-9a-z]{8})(-[rs])?$/
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'imperius', GIT_AUTHOR_EMAIL: 'imperius@localhost',

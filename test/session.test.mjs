@@ -77,7 +77,7 @@ test('prompts are one line without double quotes', () => {
 
 test('order fetches the run branch and starts the runner', () => {
   const text = order(repo, RUN)
-  for (const part of ['cd /home/user/demo && ', `git fetch -q origin imperius/${RUN}`, `/tmp/imperius-${RUN}.mjs`, '7200000']) assert.ok(text.includes(part), part)
+  for (const part of [`git fetch -q origin imperius/${RUN}`, `/tmp/imperius-${RUN}.mjs`, '7200000']) assert.ok(text.includes(part), part)
   assert.ok(text.endsWith(`node /tmp/imperius-${RUN}.mjs ${RUN}`))
   assert.ok(firstPrompt(repo, RUN).endsWith(text))
 })

@@ -5,7 +5,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { run as runProgram, tool, UserError } from './exec.mjs'
 import { acquire, home, readSessions, updateSessions } from './state.mjs'
 
-const NAME = /^(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/
 const RUN = /^[0-9a-z]{8}-[0-9a-z]{1,12}$/
 const ID = /^(session|cse)_[A-Za-z0-9]{20,64}$/
 const SEND_TIMEOUT = 120000
@@ -44,9 +43,9 @@ export function parseSessionId(text) {
 
 // One line and no double quotes: Windows PowerShell 5.1 would break them.
 export function order(repo, run) {
-  if (!NAME.test(repo.name)) throw new UserError(`Unsupported repository name: ${repo.name}`)
   if (!RUN.test(run)) throw new UserError(`Invalid run id: ${run}`)
-  const command = `cd /home/user/${repo.name} && git fetch -q origin imperius/${run} && git show FETCH_HEAD:.imperius/runner.mjs > /tmp/imperius-${run}.mjs && node /tmp/imperius-${run}.mjs ${run}`
+  // The session starts in the repository. Its folder is not always named after it.
+  const command = `git fetch -q origin imperius/${run} && git show FETCH_HEAD:.imperius/runner.mjs > /tmp/imperius-${run}.mjs && node /tmp/imperius-${run}.mjs ${run}`
   return `Run this command in the background with a timeout of 7200000 ms, wait for it to finish without polling and reply only with its last line: ${command}`
 }
 
