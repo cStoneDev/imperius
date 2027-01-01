@@ -15,6 +15,7 @@ const CLAUDE = `
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 if (process.argv[2] === '--version') { console.log('fake'); process.exit() }
+if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: process.env.FAKE_AUTH ?? 'claude.ai' })); process.exit() }
 const { remote, log, modes } = JSON.parse(readFileSync(process.env.FAKE_CLOUD, 'utf8'))
 const git = (args, input = '') => execFileSync('git', ['-C', remote, ...args], { input, encoding: 'utf8' }).trim()
 const run = /node \\/tmp\\/imperius-(\\S+)\\.mjs/.exec(readFileSync(0, 'utf8'))[1]
@@ -154,6 +155,9 @@ test('doctor names what is missing', async () => {
   const t = await setup()
   const fine = await t.call(['doctor'])
   assert.equal(fine.code, 0, fine.text)
+  process.env.FAKE_AUTH = 'api_key'
+  assert.match((await t.call(['doctor'])).text, /MISSING\s+Claude account: signed in with api_key/)
+  delete process.env.FAKE_AUTH
   process.env.IMPERIUS_GH_CMD = JSON.stringify([join(t.dir, 'no-such-program')])
   const { code, text } = await t.call(['doctor'])
   assert.equal(code, 2)

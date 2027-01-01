@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { UserError } from './exec.mjs'
 
 export const FILE = 'imperius.json'
-export const RESERVED = ['ci', 'prs', 'init', 'doctor', 'connect', 'close', 'help', 'version']
+// Commands, plus the steps the runner adds on its own.
+export const RESERVED = ['ci', 'prs', 'init', 'doctor', 'connect', 'close', 'help', 'version', 'install', 'merge']
 const KEYS = ['install', 'services', 'env', 'tasks', 'ci', 'artifacts', 'timeout', 'statusContext']
 const SERVICES = ['postgres', 'redis']
 const MAX_MINUTES = 110

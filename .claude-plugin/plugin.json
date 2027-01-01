@@ -1,0 +1,10 @@
+{
+  "name": "imperius",
+  "version": "0.1.0",
+  "description": "Check your working tree and pull requests in a Claude Code cloud session",
+  "author": { "name": "cStone", "url": "https://github.com/cStoneDev" },
+  "homepage": "https://github.com/cStoneDev/imperius",
+  "repository": "https://github.com/cStoneDev/imperius",
+  "license": "MIT",
+  "keywords": ["testing", "ci", "cloud", "pull-requests", "github"]
+}

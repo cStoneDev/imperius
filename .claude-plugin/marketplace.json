@@ -1,0 +1,12 @@
+{
+  "name": "imperius",
+  "description": "Imperius: check your working tree and pull requests in a Claude Code cloud session",
+  "owner": { "name": "cStone", "url": "https://github.com/cStoneDev" },
+  "plugins": [
+    {
+      "name": "imperius",
+      "source": "./",
+      "description": "Check your working tree and pull requests in a Claude Code cloud session"
+    }
+  ]
+}

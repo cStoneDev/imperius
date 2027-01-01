@@ -16,6 +16,7 @@ for (const [name, text, pattern] of [
   ['no tasks', '{}', /tasks/],
   ['unknown key', '{"tasks":{"a":"x"},"task":{}}', /"task"/],
   ['reserved name', '{"tasks":{"prs":"x"}}', /reserved/],
+  ['name of a runner step', '{"tasks":{"install":"x"}}', /reserved/],
   ['bad task name', '{"tasks":{"a b":"x"}}', /a b/],
   ['ci names a missing task', '{"tasks":{"a":"x"},"ci":["b"]}', /"b"/],
   ['ci names an inherited property', '{"tasks":{"a":"x"},"ci":["toString"]}', /toString/],

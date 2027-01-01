@@ -26,6 +26,10 @@ export function doctor(cwd, out) {
   })
   check('git', 'Install git.', () => run('git', ['--version']))
   check('Claude Code', 'Install Claude Code and sign in with your claude.ai account.', () => firstLine(run('claude', ['--version'])))
+  check('Claude account', 'Run `claude` and sign in with your claude.ai account: cloud sessions do not work with an API key.', () => {
+    const { loggedIn, authMethod } = JSON.parse(run('claude', ['auth', 'status']))
+    if (!loggedIn || authMethod !== 'claude.ai') throw new Error(loggedIn ? `signed in with ${authMethod}` : 'not signed in')
+  })
   if (!check('GitHub CLI', 'Install gh and run `gh auth login`.', () => { run('gh', ['auth', 'status']) })) return healthy
   let repo
   if (check('repository', 'Run this inside a clone of a GitHub repository you can read.', () => {
