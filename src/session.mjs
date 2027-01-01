@@ -51,7 +51,10 @@ export function order(repo, run) {
 
 export const firstPrompt = (repo, run) => `${RUNNER_ONLY} ${order(repo, run)}`
 
-const localKey = (repo) => `${process.env.CLAUDE_CODE_SESSION_ID || 'terminal'}:${repo.slug}`
+// The conversation that runs imperius, in Claude Code, Codex or OpenCode. Each has its own cloud session.
+const caller = () => process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || 'terminal'
+
+const localKey = (repo) => `${caller()}:${repo.slug}`
 const linkedKey = (repo) => `connected:${repo.slug}`
 
 const save = (key, repo, id) => updateSessions((all) => {
@@ -67,7 +70,7 @@ export function connect(repo, link) {
 
 // Sessions of this local session and the ones connected by hand, or every saved one with `all`.
 export function listSessions({ all = false, repo } = {}) {
-  const mine = `${process.env.CLAUDE_CODE_SESSION_ID || 'terminal'}:`
+  const mine = `${caller()}:`
   return Object.entries(readSessions())
     .filter(([key, s]) => (all || key.startsWith(mine) || key.startsWith('connected:')) && (!repo || s.slug === repo.slug))
     .map(([key, s]) => ({ key, ...s, url: urlOf(s.id) }))

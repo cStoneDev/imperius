@@ -42,6 +42,8 @@ beforeEach(() => {
   process.env.IMPERIUS_CLAUDE_CMD = fakeTool(dir, 'claude', FAKE)
   process.env.FAKE_LOG = join(dir, 'log')
   process.env.CLAUDE_CODE_SESSION_ID = 'local-1'
+  delete process.env.CODEX_THREAD_ID
+  delete process.env.OPENCODE_SESSION_ID
   delete process.env.FAKE_DEAD
   delete process.env.FAKE_NET
   delete process.env.FAKE_TRUST
@@ -127,6 +129,17 @@ test('each local session gets its own cloud session, terminal without one', asyn
   delete process.env.CLAUDE_CODE_SESSION_ID
   await go({ launch: launcher(OWN) })
   assert.deepEqual(ids(), { 'local-1:acme/demo': NEW, 'local-2:acme/demo': NEWER, 'terminal:acme/demo': OWN })
+})
+
+test('a Codex or OpenCode conversation gets its own cloud session', async () => {
+  delete process.env.CLAUDE_CODE_SESSION_ID
+  process.env.OPENCODE_SESSION_ID = 'open-1'
+  await go({ launch: launcher(NEW) })
+  delete process.env.OPENCODE_SESSION_ID
+  process.env.CODEX_THREAD_ID = 'codex-1'
+  await go({ launch: launcher(NEWER) })
+  assert.deepEqual(ids(), { 'open-1:acme/demo': NEW, 'codex-1:acme/demo': NEWER })
+  assert.deepEqual(listSessions({ repo }).map((s) => s.id), [NEWER])
 })
 
 test('listSessions and forget', async () => {
