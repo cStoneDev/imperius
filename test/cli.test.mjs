@@ -129,7 +129,7 @@ test('abort while waiting removes the branches and frees the session', async () 
   const controller = new AbortController()
   const pending = t.call(['test'], { signal: controller.signal })
   const timer = setInterval(() => { if (t.plans().length) { clearInterval(timer); controller.abort() } }, 20)
-  const { code, text } = await pending
+  const { code, text } = await pending.finally(() => clearInterval(timer))
   assert.equal(code, 2)
   assert.match(text, /Interrupted/)
   assert.equal(t.branches(), '')
