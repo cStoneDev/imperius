@@ -64,9 +64,11 @@ function record(name, ok, log, { seconds = 0, timedOut = false } = {}) {
 
 const readProc = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
 
+const processes = () => (existsSync('/proc') ? readdirSync('/proc') : []).filter((pid) => /^\d+$/.test(pid) && Number(pid) !== process.pid)
+const isZombie = (pid) => /\) Z /.test(readProc(pid, 'stat')[0] ?? '')
+
 // Processes whose environment holds all these values.
-const marked = (...values) => (existsSync('/proc') ? readdirSync('/proc') : [])
-  .filter((pid) => /^\d+$/.test(pid) && Number(pid) !== process.pid)
+const marked = (...values) => processes()
   .filter((pid) => { const env = readProc(pid, 'environ'); return values.every((value) => env.includes(value)) })
   .map(Number)
 
@@ -81,10 +83,13 @@ async function killAll(find) {
   return true
 }
 
-// A server that a task leaves in another process group would meet the next task.
+// A server that a task leaves in another process group would meet the next task. So would one that
+// is dead but still listed, which Vite takes for a running one: give the system time to remove it.
 async function runTask(name, { run, timeout }, cwd, env) {
+  const before = new Set(processes())
   await step(name, run, cwd, { ...env, IMPERIUS_TASK: name }, timeout * MINUTE)
   await killAll(() => marked(`IMPERIUS_RUN=${RUN}`, `IMPERIUS_TASK=${name}`))
+  for (let i = 0; i < 200 && processes().some((pid) => !before.has(pid) && isZombie(pid)); i++) await sleep(100)
 }
 
 // Runs a shell command in its own process group, which never outlives it.
