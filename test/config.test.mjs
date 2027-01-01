@@ -8,8 +8,8 @@ import { UserError } from '../src/exec.mjs'
 
 test('fills defaults', () => {
   const c = parseConfig('{"tasks":{"test":"npm test","e2e":{"run":"x","timeout":30}}}')
-  assert.deepEqual(c, { install: null, services: [], env: {}, artifacts: [], timeout: 60, statusContext: 'imperius',
-    tasks: { test: { run: 'npm test', timeout: 20 }, e2e: { run: 'x', timeout: 30 } }, ci: ['test', 'e2e'] })
+  assert.deepEqual(c, { install: null, services: [], env: {}, artifacts: [], timeout: 60, statusContext: 'imperius', repos: {},
+    tasks: { test: { run: 'npm test', timeout: 20, repos: [] }, e2e: { run: 'x', timeout: 30, repos: [] } }, ci: ['test', 'e2e'] })
 })
 for (const [name, text, pattern] of [
   ['invalid JSON', '{', /imperius\.json/],
@@ -21,6 +21,8 @@ for (const [name, text, pattern] of [
   ['ci names a missing task', '{"tasks":{"a":"x"},"ci":["b"]}', /"b"/],
   ['ci names an inherited property', '{"tasks":{"a":"x"},"ci":["toString"]}', /toString/],
   ['unknown service', '{"tasks":{"a":"x"},"services":["mysql"]}', /mysql/],
+  ['a repository without owner', '{"tasks":{"a":"x"},"repos":{"api":"demo"}}', /owner\/name/],
+  ['a task that uses an unknown repository', '{"tasks":{"a":{"run":"x","repos":["api"]}}}', /"api"/],
   ['timeout out of range', '{"tasks":{"a":"x"},"timeout":111}', /1.*110/],
   ['env value that is not text', '{"tasks":{"a":"x"},"env":{"A":1}}', /env/],
 ]) test(`rejects ${name}`, () => assert.throws(() => parseConfig(text), (e) => e instanceof UserError && pattern.test(e.message)))

@@ -191,7 +191,7 @@ function mergePull(repo, work, pr) {
 
 const ignored = (work) => git(work, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']).split('\0').filter(Boolean)
 
-async function install(config, work, env) {
+async function install(config, work, env, name = 'install') {
   const memory = memoryOf(work)
   const locks = LOCKFILES.filter((file) => existsSync(join(work, file)))
   const hash = createHash('sha256').update(JSON.stringify([config.install, process.version, config.env]))
@@ -203,10 +203,17 @@ async function install(config, work, env) {
     if (locks.length && last.key === key && last.created.every((file) => existsSync(join(work, file)))) return true
   } catch { /* first time */ }
   rmSync(memory, { force: true })
-  if (!(await step('install', config.install, work, env))) return false
+  if (!(await step(name, config.install, work, env))) return false
   // What is not ignored is wiped before the next run, so it would have to be installed again.
   if (!git(work, ['status', '--porcelain'])) writeFileSync(memory, JSON.stringify({ key, created: ignored(work) }))
   return true
+}
+
+// The Chromium that comes with the machine: projects can use it instead of downloading their own.
+function chrome() {
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || '/opt/pw-browsers'
+  const builds = (existsSync(root) ? readdirSync(root) : []).filter((name) => /^chromium-\d+$/.test(name)).sort((a, b) => b.slice(9) - a.slice(9))
+  return [...builds.flatMap((name) => ['chrome-linux64', 'chrome-linux'].map((folder) => join(root, name, folder, 'chrome'))), '/usr/bin/google-chrome'].find((file) => existsSync(file))
 }
 
 // The machine's own cluster, with a new empty database.
@@ -300,12 +307,22 @@ async function check(repo) {
   if (pr && !mergePull(repo, work, pr)) return
 
   const env = { ...process.env, CI: 'true', NO_COLOR: '1' }
+  const browser = chrome()
+  if (browser) env.IMPERIUS_CHROME = browser
+  // Each companion gets its own folder, which also survives between runs.
+  const others = (plan.companions ?? []).map((other) => {
+    const dir = `${work}-with-${other.name}`
+    place(repo, dir, git(repo, ['commit-tree', git(repo, ['rev-parse', '--verify', `${ref}:.imperius/repos/${other.name}`]), '-m', `${other.name} [skip ci]`], { env: { ...process.env, ...IDENTITY } }))
+    env[`IMPERIUS_REPO_${other.name.toUpperCase().replaceAll('-', '_')}`] = dir
+    return { ...other, dir }
+  })
   if (config.services.includes('postgres')) Object.assign(env, startPostgres())
   if (config.services.includes('redis')) Object.assign(env, await startRedis())
   Object.assign(env, config.env)
   if (plan.filter !== null && plan.filter !== undefined) env.IMPERIUS_FILTER = plan.filter
 
   if (config.install && !(await install(config, work, env))) return
+  for (const other of others) if (other.install && !(await install({ install: other.install, env: config.env }, other.dir, env, `install:${other.name}`))) return
   const mark = join(temp, 'mark')
   writeFileSync(mark, '')
   const since = statSync(mark).ctimeMs

@@ -5,7 +5,7 @@ import { UserError } from './exec.mjs'
 export const FILE = 'imperius.json'
 // Commands, plus the steps the runner adds on its own.
 export const RESERVED = ['ci', 'prs', 'init', 'doctor', 'connect', 'close', 'help', 'version', 'install', 'merge']
-const KEYS = ['install', 'services', 'env', 'tasks', 'ci', 'artifacts', 'timeout', 'statusContext']
+const KEYS = ['install', 'services', 'env', 'tasks', 'ci', 'artifacts', 'timeout', 'statusContext', 'repos']
 const SERVICES = ['postgres', 'redis']
 const MAX_MINUTES = 110
 
@@ -25,12 +25,26 @@ function knownKeys(object, allowed, where) {
   for (const key of Object.keys(object)) if (!allowed.includes(key)) fail(`unknown key "${key}"${where}. Allowed: ${allowed.join(', ')}`)
 }
 
+// Other repositories that tasks may need: { name: "owner/repository" } or { name: { repo, install } }.
+function parseRepos(raw) {
+  if (!isObject(raw)) fail('"repos" must map names to repositories')
+  return Object.fromEntries(Object.entries(raw).map(([name, value]) => {
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) fail(`repository "${name}" must use lowercase letters, digits and dashes, starting with a letter`)
+    const { repo, install = null, ...rest } = isText(value) ? { repo: value } : isObject(value) ? value : {}
+    knownKeys(rest, ['repo', 'install'], ` in repository "${name}"`)
+    if (!isText(repo) || !/^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(repo)) fail(`repository "${name}" must be written as owner/name`)
+    if (install !== null && !isText(install)) fail(`"install" of repository "${name}" must be a command`)
+    return [name, { repo, install }]
+  }))
+}
+
 export function parseConfig(text) {
   let raw
   try { raw = JSON.parse(text) } catch (error) { fail(`not valid JSON (${error.message})`) }
   if (!isObject(raw)) fail('must be a JSON object')
   knownKeys(raw, KEYS, '')
   const { install = null, services = [], env = {}, artifacts = [], timeout = 60, statusContext = 'imperius' } = raw
+  const repos = parseRepos(raw.repos ?? {})
 
   if (!isObject(raw.tasks) || !Object.keys(raw.tasks).length) fail('"tasks" needs at least one task')
   const tasks = {}
@@ -39,8 +53,10 @@ export function parseConfig(text) {
     if (RESERVED.includes(name)) fail(`"${name}" is a reserved name and cannot be a task`)
     const task = isText(value) ? { run: value } : value
     if (!isObject(task) || !isText(task.run)) fail(`task "${name}" needs a command`)
-    knownKeys(task, ['run', 'timeout'], ` in task "${name}"`)
-    tasks[name] = { run: task.run, timeout: minutes(task.timeout ?? 20, `"timeout" of task "${name}"`) }
+    knownKeys(task, ['run', 'timeout', 'repos'], ` in task "${name}"`)
+    const uses = [...new Set(textList(task.repos ?? [], 'repos'))]
+    for (const other of uses) if (!Object.hasOwn(repos, other)) fail(`task "${name}" uses "${other}", which is not in "repos"`)
+    tasks[name] = { run: task.run, timeout: minutes(task.timeout ?? 20, `"timeout" of task "${name}"`), repos: uses }
   }
 
   const ci = textList(raw.ci ?? Object.keys(tasks), 'ci')
@@ -53,7 +69,7 @@ export function parseConfig(text) {
   if (!isText(statusContext)) fail('"statusContext" must be a string')
   return {
     install, services, env, tasks, ci: [...new Set(ci)],
-    artifacts: textList(artifacts, 'artifacts'), timeout: minutes(timeout, '"timeout"'), statusContext,
+    artifacts: textList(artifacts, 'artifacts'), timeout: minutes(timeout, '"timeout"'), statusContext, repos,
   }
 }
 

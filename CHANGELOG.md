@@ -4,6 +4,12 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+### Added
+
+- `repos`: a task can use other repositories, such as the API of a web application. They are brought from GitHub, or from a folder with `--with`.
+- `IMPERIUS_CHROME`: path of the Chromium that the cloud machine includes, for browser tests.
+
+
 ## [0.1.0] - 2027-01-01
 
 First version.

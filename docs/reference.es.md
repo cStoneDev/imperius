@@ -80,6 +80,7 @@ La primera ejecución crea una sesión en la nube. Claude Code puede preguntar s
 | Opción | Qué hace |
 |---|---|
 | `--filter TEXTO` | Llega a tus tareas en la variable `IMPERIUS_FILTER`. Tus comandos deciden cómo usarla. |
+| `--with NOMBRE=CARPETA` | Usa los archivos de una carpeta para [otro repositorio](#varios-repositorios). Se puede repetir. |
 | `--allow-public` | Permite una ejecución en un repositorio público. Lee antes [Privacidad](#privacidad). |
 | `--dependabot` | Con `prs`, incluye las pull requests de Dependabot. |
 | `--all` | Con `close`, muestra las sesiones de todos los repositorios. |
@@ -125,6 +126,7 @@ Está en la raíz del repositorio y se guarda en git.
 | `artifacts` | Ninguno | Patrones de los archivos que quieres recibir. Solo se recogen los que escriben las tareas de esa ejecución. |
 | `timeout` | `60` | Límite de toda la ejecución, en minutos. |
 | `statusContext` | `"imperius"` | Nombre del estado que se publica en las pull requests. `prs` lo lee de la rama principal. |
+| `repos` | Ninguno | [Otros repositorios](#varios-repositorios) que necesitan algunas tareas. |
 
 - Los límites van de 1 a 110 minutos. Una tarea que agota el suyo falla. Una ejecución que agota el total termina con `2`.
 - Los comandos corren con `bash` en la raíz del repositorio, en Linux, sea cual sea tu sistema. Se define `CI=true`.
@@ -135,6 +137,37 @@ Está en la raíz del repositorio y se guarda en git.
 - Los artefactos de más de 50 MB, o que superen 200 MB en total, se descartan con un aviso.
 
 Puedes levantar otros servicios dentro de una tarea, por ejemplo con Docker. La [documentación de Claude Code](https://code.claude.com/docs/en/cloud-environments#installed-tools) enumera lo que incluye la máquina de la nube.
+
+## Varios repositorios
+
+Una tarea puede necesitar otro repositorio, como la API a la que llama una aplicación web:
+
+```json
+{
+  "repos": {
+    "api": { "repo": "my-org/my-api", "install": "npm ci" }
+  },
+  "tasks": {
+    "test": "npm test",
+    "e2e": { "run": "npx playwright test", "timeout": 40, "repos": ["api"] }
+  }
+}
+```
+
+- Solo lo traen las tareas que lo nombran en `repos`. Reciben su carpeta en `IMPERIUS_REPO_API`, y ahí se ejecuta su `install`.
+- Se usa su rama principal de GitHub. Para usar tu copia, con lo que no tenga commit: `imperius e2e --with api=../my-api`.
+- `prs` siempre usa la rama principal de los otros repositorios.
+- Sus archivos viajan dentro de la rama temporal del repositorio desde el que ejecutas, así que quien pueda leer ese podría verlos durante la ejecución. Claude no necesita acceso a él. Un repositorio privado nunca viaja por uno público.
+
+## Pruebas de navegador
+
+La máquina de la nube incluye Chromium, y su ruta está en `IMPERIUS_CHROME`. Para usarlo con Playwright sin descargar otro:
+
+```js
+use: { launchOptions: { executablePath: process.env.IMPERIUS_CHROME } }
+```
+
+En local la variable no existe y Playwright usa su propio navegador. Arranca tus servidores dentro de la tarea o con `webServer`, e indica las capturas y trazas en `artifacts` para traerlas de vuelta.
 
 ## Pull requests
 
@@ -224,7 +257,7 @@ Ambos servicios leen el archivo de la rama que van a desplegar, así que guárda
 - **Red.** Se aplica el [acceso a la red](https://code.claude.com/docs/en/cloud-environments#network-access) de tu entorno en la nube. Si se bloquea una descarga, por ejemplo la de los navegadores de Playwright, permite allí su dominio.
 - **Máquina.** Anthropic documenta unos [límites aproximados](https://code.claude.com/docs/en/cloud-environments#resource-limits) de 4 vCPU, 16 GB de memoria y 30 GB de disco.
 - **Los archivos ignorados se conservan entre ejecuciones** en la misma máquina de la nube, como ocurre con `node_modules`. Una caché en una carpeta ignorada puede influir en la ejecución siguiente.
-- **No admite** submódulos, Git LFS, pull requests de forks, servidores git distintos de github.com ni ejecuciones que necesiten varios repositorios.
+- **No admite** submódulos, Git LFS, pull requests de forks ni servidores git distintos de github.com.
 - **Sin secretos.** No hay ningún mecanismo para enviarlos a las tareas.
 
 ## Desarrollo
