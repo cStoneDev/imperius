@@ -8,7 +8,8 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 - `repos`: a task can use other repositories, such as the API of a web application. They are brought from GitHub, or from a folder with `--with`.
 - `IMPERIUS_CHROME`: path of the Chromium that the cloud machine includes, for browser tests.
-- Experimental: the skill also works from Codex and OpenCode. The tests still run in a Claude Code cloud session.
+- Experimental: `imperius connect ssh:NAME` runs on a machine reached over SSH, such as the one of a Codex Cloud task, without going through GitHub.
+- Experimental: the skill also works from Codex and OpenCode.
 
 ### Fixed
 

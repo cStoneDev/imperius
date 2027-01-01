@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { main } from '../src/cli.mjs'
@@ -9,6 +10,8 @@ import { connect, connectedMachine } from '../src/session.mjs'
 import { fakeTool, makeRepo, tempDir, write } from './helpers.mjs'
 
 const linux = { skip: process.platform !== 'linux' && 'the machine runs Linux' }
+// With IMPERIUS_TEST_SSH, `codex-demo` is a real server whose user is this one.
+const real = Boolean(process.env.IMPERIUS_TEST_SSH)
 const repo = { slug: 'acme/demo', root: '.' }
 
 // Stands in for ssh: runs the command here, in the home folder of the other machine.
@@ -27,9 +30,9 @@ process.exit(spawnSync('bash', ['-c', command.join(' ')], { cwd: home, env: { ..
 beforeEach(() => {
   const dir = tempDir()
   process.env.IMPERIUS_HOME = join(dir, 'home')
-  process.env.FAKE_SSH_HOME = tempDir('imperius-machine-')
+  process.env.FAKE_SSH_HOME = real ? homedir() : tempDir('imperius-machine-')
   process.env.FAKE_SSH_LOG = join(dir, 'ssh.log')
-  process.env.IMPERIUS_SSH_CMD = fakeTool(dir, 'ssh', SSH)
+  if (!real) process.env.IMPERIUS_SSH_CMD = fakeTool(dir, 'ssh', SSH)
   process.env.IMPERIUS_CLAUDE_CMD = fakeTool(dir, 'claude', "throw new Error('Claude must not be used')")
 })
 
