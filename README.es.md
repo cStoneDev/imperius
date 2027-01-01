@@ -33,6 +33,23 @@ En Claude Code:
 Después, dile a Claude: **«Configura Imperius en este proyecto».**
 
 <details>
+<summary>Uso Codex u OpenCode</summary>
+
+Instala primero el comando, como en «Lo quiero en mi terminal». Después:
+
+```bash
+# Codex
+codex plugin marketplace add cStoneDev/imperius
+codex plugin add imperius@imperius
+
+# OpenCode
+npx skills add cStoneDev/imperius -g -a opencode
+```
+
+Las pruebas se ejecutan igualmente en la nube de Claude Code: necesitas `claude` instalado y una cuenta de claude.ai. Es compatibilidad experimental, aún sin probar dentro de esos dos agentes.
+</details>
+
+<details>
 <summary>Lo quiero en mi terminal</summary>
 
 ```bash

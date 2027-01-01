@@ -149,6 +149,11 @@ test('a process left behind does not hold the task', linux, async () => {
   assert.ok(await gone('sleep 100.5'))
 })
 
+test('a server left in another process group does not reach the next task', linux, () => {
+  const { result } = launch(makeRepo(), { tasks: { first: 'setsid sleep 100.6 & sleep 0.3', next: '! pgrep -f "^sleep 100.6"' } })
+  assert.deepEqual(result.steps.map((s) => [s.name, s.ok]), [['first', true], ['next', true]])
+})
+
 test('total timeout is an error', linux, async () => {
   const { result } = launch(makeRepo(), { timeout: 1, tasks: { slow: 'sleep 100.75', next: 'true' } }, { minute: 1500 })
   assert.equal(result.ok, false)
@@ -364,4 +369,29 @@ test('a cancelled run leaves no result behind', linux, () => {
   spawnSync(process.execPath, args, options)
   const left = execFileSync('git', ['--git-dir', repo.remote, 'branch', '--list', 'imperius/*'], { encoding: 'utf8' }).trim()
   assert.equal(left, `imperius/${run}-s`)
+})
+
+test('another repository has its own folder, installation and variable', linux, () => {
+  const repo = makeRepo({ files: { 'README.md': 'demo\n', '.gitignore': '.imperius/\n' } })
+  // What the local tool adds to the branch, next to the plan.
+  const run = () => {
+    write(repo.root, '.imperius/repos/my-api/package-lock.json', '1')
+    write(repo.root, '.imperius/repos/my-api/.gitignore', 'deps\n')
+    return launch(repo, { tasks: { e2e: 'cat "$IMPERIUS_REPO_MY_API/deps" && test ! -e .imperius' } }, { plan: { companions: [{ name: 'my-api', install: 'echo installed > deps' }] } }).result
+  }
+  const first = run()
+  assert.equal(first.ok, true, JSON.stringify(first))
+  assert.deepEqual(names(first), ['install:my-api', 'e2e'])
+  assert.equal(first.steps[1].tail, 'installed')
+  assert.deepEqual(names(run()), ['e2e'], 'the installation is reused')
+})
+
+test('tasks know where the browser of the machine is', linux, () => {
+  const repo = makeRepo()
+  const browsers = join(repo.dir, 'browsers')
+  for (const version of ['chromium-999/chrome-linux/chrome', 'chromium-1200/chrome-linux64/chrome']) write(browsers, version, '')
+  process.env.PLAYWRIGHT_BROWSERS_PATH = browsers
+  const { result } = launch(repo, { tasks: { e2e: 'echo "$IMPERIUS_CHROME"' } })
+  delete process.env.PLAYWRIGHT_BROWSERS_PATH
+  assert.equal(result.steps[0].tail, join(browsers, 'chromium-1200/chrome-linux64/chrome'))
 })

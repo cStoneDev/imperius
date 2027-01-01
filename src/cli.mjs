@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { borrowed, companions } from './companions.mjs'
 import { FILE, parseConfig, proposeConfig } from './config.mjs'
 import { doctor } from './doctor.mjs'
 import { UserError, git } from './exec.mjs'
@@ -22,6 +23,7 @@ const HELP = `Usage: imperius <command> [options]
   close              list the cloud sessions to archive; --done forgets them
 
   --filter TEXT      passed to the tasks as IMPERIUS_FILTER
+  --with NAME=DIR    use the files of DIR for a repository listed in "repos"
   --allow-public     run on a public repository: code and logs will be visible
   --dependabot       include Dependabot pull requests
   --all              with close, sessions of every repository
@@ -31,7 +33,7 @@ const HELP = `Usage: imperius <command> [options]
 Exit codes: 0 passed, 1 failed, 2 could not check.`
 
 const OPTIONS = {
-  filter: { type: 'string' }, 'allow-public': { type: 'boolean' }, dependabot: { type: 'boolean' },
+  filter: { type: 'string' }, with: { type: 'string', multiple: true }, 'allow-public': { type: 'boolean' }, dependabot: { type: 'boolean' },
   all: { type: 'boolean' }, done: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
 }
 // The cloud session needs some time to start, and the result some time to come back.
@@ -77,12 +79,16 @@ function expand(names, config) {
 }
 
 // Sends one commit, waits for its result and removes the temporary branches whatever happens.
-export async function runOnce({ repo, filter = null, signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
+export async function runOnce({ repo, filter = null, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
+  const others = companions(repo, config, tasks, folders)
+  for (const { name, hidden } of others) if (hidden.length) out(`WARNING Not included from ${name}, because git is set to ignore changes in them: ${hidden.join(', ')}`)
+  const objects = borrowed(others)
+  const plan = { version: 1, config, tasks, filter, pr, companions: others.map(({ name, install }) => ({ name, install })) }
   const run = `${randomBytes(4).toString('hex')}-${Date.now().toString(36)}`
   const branches = [`imperius/${run}`, `imperius/${run}-s`, `imperius/${run}-r`]
   let release
   try {
-    pushBranch(repo, withPlan(repo, commit, { version: 1, run, config, tasks, filter, pr }), run)
+    pushBranch(repo, withPlan(repo, commit, { ...plan, run }, { companions: others, objects }), run, objects)
     const session = await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
     release = session.release
     out(`Running ${tasks.join(', ')} in https://claude.ai/code/${session.id}`)
@@ -186,7 +192,8 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
     if (repo.isPublic && !values['allow-public']) {
       throw new UserError(`${repo.slug} is public. A run pushes a temporary branch, so anyone could see your uncommitted code and the logs. Nothing was sent. To accept that, add --allow-public.`)
     }
-    const context = { repo, filter: values.filter, signal, out, every, startWithin }
+    if (command === 'prs' && values.with) throw new UserError('--with does not work with prs: pull requests are checked with the default branch of the other repositories.')
+    const context = { repo, filter: values.filter, with: values.with, signal, out, every, startWithin }
     try { cleanOld(repo) } catch { /* only housekeeping: a later run will do it */ }
     return command === 'prs'
       ? await runPulls(context, rest.map((n) => n.replace(/^#/, '')), values.dependabot)

@@ -136,7 +136,7 @@ test('withPlan adds the runner and the plan in a child commit', () => {
   write(dir, 'runner.mjs', 'export {}\r\n')
   const { commit } = snapshot(repo)
   const plan = { run: 'abcd1234-xyz', commands: ['npm test -- "ñ"'] }
-  const child = withPlan(repo, commit, plan, runner)
+  const child = withPlan(repo, commit, plan, { runner })
   assert.equal(git('rev-parse', `${child}^`), commit)
   assert.deepEqual(files(child), ['.imperius/plan.json', '.imperius/runner.mjs', 'README.md'])
   assert.deepEqual(JSON.parse(git('show', `${child}:.imperius/plan.json`)), plan)

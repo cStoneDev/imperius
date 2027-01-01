@@ -26,10 +26,15 @@ If the user invoked this skill with arguments, they are the command: $ARGUMENTS
 
 Options: `--filter TEXT` reaches the tasks as `IMPERIUS_FILTER` and only has an effect if the project's commands read it. `--dependabot` includes Dependabot pull requests. `--all` makes `close` list every repository.
 
+If that path is empty or still shows a variable, you are not in Claude Code. Use `node <folder of this file>/../../bin/imperius.mjs <command>` if that file exists, and `imperius <command>` otherwise. The cloud machine is still Claude Code's: the user needs `claude` installed and signed in to claude.ai.
+
 ## Running tasks, `ci` and `prs`
 
 - Put all the tasks you need in one command. Runs that share a cloud session wait for each other, and each one spends plan usage.
-- Use the Bash tool with `run_in_background: true` and `timeout: 7200000`. Do not poll or sleep: you are notified when it ends. Do other work meanwhile.
+- A run takes minutes, and up to two hours. Start it in the background and do other work meanwhile. Never start a second copy because the first one is slow.
+  - Claude Code: the Bash tool with `run_in_background: true` and `timeout: 7200000`. Do not poll or sleep: you are notified when it ends.
+  - OpenCode: the `shell` tool with `background: true` and no `timeout`, which would stop the run. Do not poll: you are notified when it ends.
+  - Codex: leave the command running and come back to it with long waits. It needs the network and writes outside the project, so ask for permission to run it outside the sandbox.
 - The code is captured at the start. Edits made after that are not part of the result.
 - `prs` publishes statuses on GitHub that other people can see. Run it only when the user asks for pull requests to be checked.
 

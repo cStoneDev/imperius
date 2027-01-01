@@ -62,6 +62,36 @@ function record(name, ok, log, { seconds = 0, timedOut = false } = {}) {
   return ok
 }
 
+const readProc = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
+
+const processes = () => (existsSync('/proc') ? readdirSync('/proc') : []).filter((pid) => /^\d+$/.test(pid) && Number(pid) !== process.pid)
+const isZombie = (pid) => /\) Z /.test(readProc(pid, 'stat')[0] ?? '')
+
+// Processes whose environment holds all these values.
+const marked = (...values) => processes()
+  .filter((pid) => { const env = readProc(pid, 'environ'); return values.every((value) => env.includes(value)) })
+  .map(Number)
+
+// Kills what `find` returns until there is nothing left. False if something is still there at the end.
+async function killAll(find) {
+  const giveUp = Date.now() + 10000
+  for (let pids = find(); pids.length; pids = find()) {
+    if (Date.now() > giveUp) return false
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
+    await sleep(20)
+  }
+  return true
+}
+
+// A server that a task leaves in another process group would meet the next task. So would one that
+// is dead but still listed, which Vite takes for a running one: give the system time to remove it.
+async function runTask(name, { run, timeout }, cwd, env) {
+  const before = new Set(processes())
+  await step(name, run, cwd, { ...env, IMPERIUS_TASK: name }, timeout * MINUTE)
+  await killAll(() => marked(`IMPERIUS_RUN=${RUN}`, `IMPERIUS_TASK=${name}`))
+  for (let i = 0; i < 200 && processes().some((pid) => !before.has(pid) && isZombie(pid)); i++) await sleep(100)
+}
+
 // Runs a shell command in its own process group, which never outlives it.
 function step(name, command, cwd, env, limit = Infinity) {
   const left = deadline - Date.now()
@@ -116,19 +146,13 @@ async function takeOver() {
   let last = null
   try { last = JSON.parse(readFileSync(file, 'utf8')) } catch { /* nobody before, or it ended well */ }
   if (last?.run) {
-    const read = (pid, what) => { try { return readFileSync(`/proc/${pid}/${what}`, 'utf8').split('\0') } catch { return [] } }
     // The saved pid may belong to someone else by now, so its command line must match too.
-    const isRunner = () => { const args = read(last.pid, 'cmdline'); return args.includes(last.run) && args.some((arg) => basename(arg) === last.script) }
+    const isRunner = () => { const args = readProc(last.pid, 'cmdline'); return args.includes(last.run) && args.some((arg) => basename(arg) === last.script) }
     const leftovers = () => [
       ...(isRunner() ? [last.pid] : []),
-      ...(existsSync('/proc') ? readdirSync('/proc') : []).filter((pid) => /^\d+$/.test(pid) && read(pid, 'environ').includes(`IMPERIUS_RUN=${last.run}`)).map(Number),
+      ...marked(`IMPERIUS_RUN=${last.run}`),
     ].filter((pid) => pid !== process.pid)
-    const giveUp = Date.now() + 10000
-    for (let pids = leftovers(); pids.length; pids = leftovers()) {
-      if (Date.now() > giveUp) throw new Error(`could not stop the abandoned run ${last.run}`)
-      for (const pid of pids) try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
-      await sleep(20)
-    }
+    if (!(await killAll(leftovers))) throw new Error(`could not stop the abandoned run ${last.run}`)
     const old = String(last.temp)
     if (dirname(old) === tmpdir() && basename(old).startsWith('imperius-run-')) rmSync(old, { recursive: true, force: true })
   }
@@ -191,7 +215,7 @@ function mergePull(repo, work, pr) {
 
 const ignored = (work) => git(work, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']).split('\0').filter(Boolean)
 
-async function install(config, work, env) {
+async function install(config, work, env, name = 'install') {
   const memory = memoryOf(work)
   const locks = LOCKFILES.filter((file) => existsSync(join(work, file)))
   const hash = createHash('sha256').update(JSON.stringify([config.install, process.version, config.env]))
@@ -203,10 +227,17 @@ async function install(config, work, env) {
     if (locks.length && last.key === key && last.created.every((file) => existsSync(join(work, file)))) return true
   } catch { /* first time */ }
   rmSync(memory, { force: true })
-  if (!(await step('install', config.install, work, env))) return false
+  if (!(await step(name, config.install, work, env))) return false
   // What is not ignored is wiped before the next run, so it would have to be installed again.
   if (!git(work, ['status', '--porcelain'])) writeFileSync(memory, JSON.stringify({ key, created: ignored(work) }))
   return true
+}
+
+// The Chromium that comes with the machine: projects can use it instead of downloading their own.
+function chrome() {
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || '/opt/pw-browsers'
+  const builds = (existsSync(root) ? readdirSync(root) : []).filter((name) => /^chromium-\d+$/.test(name)).sort((a, b) => b.slice(9) - a.slice(9))
+  return [...builds.flatMap((name) => ['chrome-linux64', 'chrome-linux'].map((folder) => join(root, name, folder, 'chrome'))), '/usr/bin/google-chrome'].find((file) => existsSync(file))
 }
 
 // The machine's own cluster, with a new empty database.
@@ -300,17 +331,27 @@ async function check(repo) {
   if (pr && !mergePull(repo, work, pr)) return
 
   const env = { ...process.env, CI: 'true', NO_COLOR: '1' }
+  const browser = chrome()
+  if (browser) env.IMPERIUS_CHROME = browser
+  // Each companion gets its own folder, which also survives between runs.
+  const others = (plan.companions ?? []).map((other) => {
+    const dir = `${work}-with-${other.name}`
+    place(repo, dir, git(repo, ['commit-tree', git(repo, ['rev-parse', '--verify', `${ref}:.imperius/repos/${other.name}`]), '-m', `${other.name} [skip ci]`], { env: { ...process.env, ...IDENTITY } }))
+    env[`IMPERIUS_REPO_${other.name.toUpperCase().replaceAll('-', '_')}`] = dir
+    return { ...other, dir }
+  })
   if (config.services.includes('postgres')) Object.assign(env, startPostgres())
   if (config.services.includes('redis')) Object.assign(env, await startRedis())
   Object.assign(env, config.env)
   if (plan.filter !== null && plan.filter !== undefined) env.IMPERIUS_FILTER = plan.filter
 
   if (config.install && !(await install(config, work, env))) return
+  for (const other of others) if (other.install && !(await install({ install: other.install, env: config.env }, other.dir, env, `install:${other.name}`))) return
   const mark = join(temp, 'mark')
   writeFileSync(mark, '')
   const since = statSync(mark).ctimeMs
   try {
-    for (const name of new Set(plan.tasks)) await step(name, config.tasks[name].run, work, env, config.tasks[name].timeout * MINUTE)
+    for (const name of new Set(plan.tasks)) await runTask(name, config.tasks[name], work, env)
   } finally {
     collect(work, config.artifacts, since)
   }

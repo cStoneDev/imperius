@@ -16,9 +16,9 @@ const IDENTITY = {
 }
 
 // Runs `work` with a git function bound to a throwaway index, so the user's index is never written.
-function withIndex(repo, work) {
+function withIndex(repo, work, extra = {}) {
   const index = join(home(), `index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
-  const env = { ...process.env, ...IDENTITY, GIT_INDEX_FILE: index }
+  const env = { ...process.env, ...IDENTITY, ...extra, GIT_INDEX_FILE: index }
   const config = ['-c', `core.hooksPath=${join(home(), 'no-hooks')}`, '-c', 'core.safecrlf=false']
   try {
     return work((args, options) => git(repo.root, [...config, ...args], { env, ...options }), index)
@@ -100,8 +100,9 @@ export function snapshot(repo) {
   })
 }
 
-// A child of the snapshot that also carries the runner and what it has to run.
-export function withPlan(repo, commit, plan, runner = fileURLToPath(new URL('./runner.mjs', import.meta.url))) {
+// A child of the snapshot that also carries the runner, what it has to run and the companions'
+// files. `objects` are the git variables that give access to those files.
+export function withPlan(repo, commit, plan, { companions = [], objects = {}, runner = fileURLToPath(new URL('./runner.mjs', import.meta.url)) } = {}) {
   return withIndex(repo, (indexed) => {
     indexed(['read-tree', commit])
     const files = {
@@ -111,15 +112,16 @@ export function withPlan(repo, commit, plan, runner = fileURLToPath(new URL('./r
     for (const [name, blob] of Object.entries(files)) {
       indexed(['update-index', '--add', '--replace', '--cacheinfo', `100644,${blob},.imperius/${name}`])
     }
+    for (const { name, commit: files } of companions) indexed(['read-tree', `--prefix=.imperius/repos/${name}/`, `${files}^{tree}`])
     return indexed(['commit-tree', indexed(['write-tree']), '-p', commit, '-m', 'imperius plan [skip ci]'])
-  })
+  }, objects)
 }
 
-const push = (repo, args) => git(repo.root, ['push', '--quiet', '--no-verify', '--no-follow-tags', '--no-recurse-submodules', 'origin', ...args])
+const push = (repo, args, env = {}) => git(repo.root, ['push', '--quiet', '--no-verify', '--no-follow-tags', '--no-recurse-submodules', 'origin', ...args], { env: { ...process.env, ...env } })
 
-export function pushBranch(repo, commit, runId) {
+export function pushBranch(repo, commit, runId, objects) {
   const branch = `imperius/${runId}`
-  push(repo, [`${commit}:refs/heads/${branch}`])
+  push(repo, [`${commit}:refs/heads/${branch}`], objects)
   return branch
 }
 

@@ -80,6 +80,7 @@ The first run creates a cloud session. Claude Code may ask whether you trust a f
 | Option | What it does |
 |---|---|
 | `--filter TEXT` | Reaches your tasks as the variable `IMPERIUS_FILTER`. Your commands decide how to use it. |
+| `--with NAME=DIR` | Uses the files of a folder for [another repository](#several-repositories). It can be repeated. |
 | `--allow-public` | Allows a run on a public repository. Read [Privacy](#privacy) first. |
 | `--dependabot` | With `prs`, includes Dependabot pull requests. |
 | `--all` | With `close`, lists the sessions of every repository. |
@@ -125,6 +126,7 @@ It lives in the root of the repository and is committed to git.
 | `artifacts` | None | Patterns of files to bring back. Only files written by the tasks of that run are collected. |
 | `timeout` | `60` | Limit for the whole run, in minutes. |
 | `statusContext` | `"imperius"` | Name of the commit status on pull requests. `prs` reads it from the default branch. |
+| `repos` | None | [Other repositories](#several-repositories) that some tasks need. |
 
 - Time limits go from 1 to 110 minutes. A task that reaches its own limit fails. A run that reaches the total limit ends with `2`.
 - Commands run with `bash` in the root of the repository, on Linux, whatever your system is. `CI=true` is set.
@@ -135,6 +137,37 @@ It lives in the root of the repository and is committed to git.
 - Artifacts over 50 MB each, or 200 MB in total, are left out with a warning.
 
 Other services can be started inside a task, for example with Docker. The [Claude Code documentation](https://code.claude.com/docs/en/cloud-environments#installed-tools) lists what the cloud machine includes.
+
+## Several repositories
+
+A task can need another repository, such as the API that a web application calls:
+
+```json
+{
+  "repos": {
+    "api": { "repo": "my-org/my-api", "install": "npm ci" }
+  },
+  "tasks": {
+    "test": "npm test",
+    "e2e": { "run": "npx playwright test", "timeout": 40, "repos": ["api"] }
+  }
+}
+```
+
+- Only the tasks that name it in `repos` bring it. They receive its folder in `IMPERIUS_REPO_API`, and its `install` runs there.
+- It is the default branch on GitHub. To use your copy, uncommitted changes included: `imperius e2e --with api=../my-api`.
+- `prs` always uses the default branch of the other repositories.
+- Its files travel inside the temporary branch of the repository you run from, so whoever can read that one could see them during the run. Claude needs no access to it. A private repository never travels through a public one.
+
+## Browser tests
+
+The cloud machine includes Chromium, and its path is in `IMPERIUS_CHROME`. To use it with Playwright without downloading another:
+
+```js
+use: { launchOptions: { executablePath: process.env.IMPERIUS_CHROME } }
+```
+
+Locally the variable does not exist and Playwright uses its own browser. Start your servers inside the task or with `webServer`, and list the screenshots and traces in `artifacts` to bring them back.
 
 ## Pull requests
 
@@ -224,7 +257,7 @@ Both services read the file from the branch they are about to deploy, so commit 
 - **Network.** The [network access](https://code.claude.com/docs/en/cloud-environments#network-access) of your cloud environment applies. If a download is blocked, for example the Playwright browsers, allow its domain there.
 - **Machine.** Anthropic documents [approximate limits](https://code.claude.com/docs/en/cloud-environments#resource-limits) of 4 vCPUs, 16 GB of memory and 30 GB of disk.
 - **Ignored files survive between runs** in the same cloud machine, as `node_modules` does. A cache in an ignored folder can influence the next run.
-- **Not supported:** submodules, Git LFS, pull requests from forks, git servers other than github.com, and runs that need several repositories.
+- **Not supported:** submodules, Git LFS, pull requests from forks, git servers other than github.com.
 - **No secrets.** There is no mechanism to send them to the tasks.
 
 ## Development
