@@ -10,8 +10,9 @@ import { UserError, git } from './exec.mjs'
 import { checkMachine, machineName, openMachine, startOnMachine } from './machine.mjs'
 import { publish, selectPulls } from './pulls.mjs'
 import { cleanWorktree, openRepo } from './repo.mjs'
-import { clean, download, exitCode, summarize, waitFor } from './results.mjs'
-import { codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
+import { clean, download, exitCode, readProgress, summarize, waitFor } from './results.mjs'
+import { forgetRun, listRuns, saveRun } from './runs.mjs'
+import { caller, codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
 import { cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
 
 const HELP = `Usage: imperius <command> [options]
@@ -24,9 +25,13 @@ const HELP = `Usage: imperius <command> [options]
   connect <link>     use a cloud session you created yourself
   connect codex:ID   use a Codex Cloud task you created on the web
   connect ssh:NAME   use a machine reached over SSH, such as a Codex cloud task
+  status             show the runs in progress for this repository
+  stop               stop them, also in the cloud
   close              list the cloud sessions to archive; --done forgets them
 
   --filter TEXT      passed to the tasks as IMPERIUS_FILTER
+  --fail-fast        stop at the first task that fails
+  --parallel         do not wait for another run: use one more cloud session, up to three
   --with NAME=DIR    use the files of DIR for a repository listed in "repos"
   --allow-public     run on a public repository: code and logs will be visible
   --dependabot       include Dependabot pull requests
@@ -37,6 +42,7 @@ const HELP = `Usage: imperius <command> [options]
 Exit codes: 0 passed, 1 failed, 2 could not check.`
 
 const OPTIONS = {
+  'fail-fast': { type: 'boolean' }, parallel: { type: 'boolean' },
   filter: { type: 'string' }, with: { type: 'string', multiple: true }, 'allow-public': { type: 'boolean' }, dependabot: { type: 'boolean' },
   all: { type: 'boolean' }, done: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
 }
@@ -75,6 +81,32 @@ function close(cwd, { all, done }, out) {
     : 'No cloud sessions to archive.')
 }
 
+const isAlive = (pid) => { try { return process.kill(pid, 0) } catch (error) { return error.code === 'EPERM' } }
+const minutesSince = (time) => `${Math.round((Date.now() - time) / 60000)} min`
+
+function status(repo, out) {
+  const runs = listRuns(repo.slug)
+  for (const { tasks, started, url, steps, pid } of runs) {
+    out(`${tasks.join(', ')}  ${minutesSince(started)}  ${url ?? 'waiting for a cloud session'}${isAlive(pid) ? '' : '  nobody is waiting for it: imperius stop'}`)
+    for (const step of steps) out(`  ${stepLine(step, tasks)}`)
+  }
+  if (!runs.length) out('Nothing is running for this repository from this computer.')
+}
+
+// The cloud stops when it sees that the branch of the run is gone, and so does the process that waits here.
+function stop(repo, target, out) {
+  const runs = listRuns(repo.slug).filter((data) => data.caller === caller())
+  for (const { run, tasks } of runs) {
+    deleteBranches(target, branchesOf(run))
+    forgetRun(run)
+    out(`Stopped ${tasks.join(', ')}. The cloud notices within a minute.`)
+  }
+  if (!runs.length) out('This conversation has nothing running for this repository.')
+}
+
+const branchesOf = (run) => ['', '-s', '-r'].map((suffix) => `imperius/${run}${suffix}`)
+const stepLine = ({ name, ok, seconds }, tasks) => `[${tasks.indexOf(name) + 1}/${tasks.length}] ${ok ? 'PASS' : 'FAIL'} ${name} (${seconds}s)`
+
 function expand(names, config) {
   const tasks = [...new Set(names.flatMap((name) => (name === 'ci' ? config.ci : [name])))]
   const unknown = tasks.filter((name) => !Object.hasOwn(config.tasks, name))
@@ -83,22 +115,26 @@ function expand(names, config) {
 }
 
 // Sends one commit, waits for its result and removes the temporary branches whatever happens.
-export async function runOnce({ repo, target = repo, filter = null, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
+export async function runOnce({ repo, target = repo, filter = null, failFast = false, parallel = false, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
   const others = companions(repo, config, tasks, folders)
   for (const { name, hidden } of others) if (hidden.length) out(`WARNING Not included from ${name}, because git is set to ignore changes in them: ${hidden.join(', ')}`)
   const objects = borrowed(others)
-  const plan = { version: 1, config, tasks, filter, pr, companions: others.map(({ name, install }) => ({ name, install })) }
+  const plan = { version: 1, config, tasks, filter, failFast, pr, companions: others.map(({ name, install }) => ({ name, install })) }
   const run = `${randomBytes(4).toString('hex')}-${Date.now().toString(36)}`
-  const branches = [`imperius/${run}`, `imperius/${run}-s`, `imperius/${run}-r`]
+  const branches = branchesOf(run)
+  const data = { run, slug: repo.slug, caller: caller(), pid: process.pid, tasks, started: Date.now(), url: null, steps: [] }
   let release
   try {
+    saveRun(data)
     if (target.machine && pr) pushPull(target, pr)
     pushBranch(target, withPlan(repo, commit, { ...plan, run }, { companions: others, objects }), run, objects)
     const thread = connectedThread(repo)
     const session = target.machine ? await startOnMachine(target, run, { signal })
       : thread ? await startOnCodex(thread, codexOrder(repo, run), { signal })
-      : await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
+      : await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal, parallel })
     release = session.release
+    data.url = session.url
+    saveRun(data)
     out(`Running ${tasks.join(', ')} in ${session.url}`)
     const deadline = Date.now() + config.timeout * 60000 + MARGIN
     const started = await waitFor(target, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
@@ -108,8 +144,16 @@ export async function runOnce({ repo, target = repo, filter = null, with: folder
       if (thread) throw new UserError(`The Codex task has not started the run in time. Open it in Codex to see why. The usual reasons:\n- it was created from the command line, and those cannot write: create it on the web\n- its environment cannot reach github.com, or cannot push to ${repo.slug}\n- it has no Node.js 22`)
       throw new UserError(`The cloud session has not started the run in time. Open ${session.url} to see why.\nIf it is only slow, or your connection dropped, try again. Otherwise the usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done before trying again.`)
     }
-    const arrived = await waitFor(target, run, { deadline, every, signal })
+    const onProgress = () => {
+      const steps = readProgress(target, run, tasks)
+      for (const step of steps.slice(data.steps.length)) out(stepLine(step, tasks))
+      if (steps.length <= data.steps.length) return
+      data.steps = steps
+      saveRun(data)
+    }
+    const arrived = await waitFor(target, run, { deadline, every, signal, onProgress })
     signal?.throwIfAborted()
+    if (!arrived && Date.now() < deadline) throw new UserError('The run was stopped: its temporary branches are gone.')
     if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See ${session.url}`)
     const { dir, result } = download(target, run)
     const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result, tasks)
@@ -118,6 +162,7 @@ export async function runOnce({ repo, target = repo, filter = null, with: folder
     return { code, result }
   } finally {
     release?.()
+    forgetRun(run)
     try {
       deleteBranches(target, branches)
     } catch {
@@ -183,7 +228,7 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
       out(HELP)
       return 0
     }
-    if (['init', 'doctor', 'close'].includes(command) && rest.length) throw new UserError(`imperius ${command} takes no arguments.`)
+    if (['init', 'doctor', 'close', 'status', 'stop'].includes(command) && rest.length) throw new UserError(`imperius ${command} takes no arguments.`)
     if (command === 'init') {
       init(cwd, out)
       return 0
@@ -202,13 +247,21 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
       out(`Connected ${connect(repo, rest[0])} to ${repo.slug}`)
       return 0
     }
+    if (command === 'status') {
+      status(repo, out)
+      return 0
+    }
     const machine = connectedMachine(repo)
+    if (command === 'stop') {
+      stop(repo, machine ? openMachine(repo, machine) : repo, out)
+      return 0
+    }
     if (repo.isPublic && !machine && !values['allow-public']) {
       throw new UserError(`${repo.slug} is public. A run pushes a temporary branch, so anyone could see your uncommitted code and the logs. Nothing was sent. To accept that, add --allow-public.`)
     }
     if (command === 'prs' && values.with) throw new UserError('--with does not work with prs: pull requests are checked with the default branch of the other repositories.')
     const target = machine ? openMachine(repo, machine) : repo
-    const context = { repo, target, filter: values.filter, with: values.with, signal, out, every, startWithin }
+    const context = { repo, target, filter: values.filter, failFast: values['fail-fast'], parallel: values.parallel, with: values.with, signal, out, every, startWithin }
     try { cleanOld(target) } catch { /* only housekeeping: a later run will do it */ }
     return command === 'prs'
       ? await runPulls(context, rest.map((n) => n.replace(/^#/, '')), values.dependabot)

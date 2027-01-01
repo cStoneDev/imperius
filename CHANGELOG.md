@@ -4,6 +4,20 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+### Added
+
+- **Claude knows your tasks from the start.** When a session begins in a project with an `imperius.json`, the plugin tells Claude in one line which tasks it has. In any other project it says nothing.
+- **Progress.** Each task is reported as soon as it ends, and `imperius status` shows what is running.
+- `imperius stop` stops the runs of your conversation, also in the cloud.
+- `--fail-fast` stops at the first task that fails.
+- `--parallel` uses one more cloud session, up to three, instead of waiting for another run.
+
+### Changed
+
+- **A failure shows what failed.** The failed tests and the distinct errors of the whole log, instead of its last 40 lines.
+- Interrupting a run now stops the cloud within a minute. Before, it went on until the end.
+- **Breaking:** `status` and `stop` are now commands. A task with one of those names needs another one.
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

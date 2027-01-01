@@ -363,6 +363,26 @@ test('the start signal carries no code', linux, () => {
   assert.equal(bare('ls-tree', '-r', `imperius/${run}-s`), '')
 })
 
+test('progress is published after each task and fail-fast skips the rest', linux, () => {
+  const repo = makeRepo()
+  const look = `git --git-dir "${repo.remote}" for-each-ref --format='%(contents:body)' 'refs/heads/imperius/*-s'`
+  const { result, show } = launch(repo, { tasks: { one: 'true', two: `${look}; false`, three: 'true' } }, { plan: { failFast: true } })
+  assert.match(show('logs/two.log'), /\{"steps":\[\{"name":"one","ok":true,"seconds":\d+\}\],"next":"two"\}/)
+  assert.deepEqual(names(result), ['one', 'two'])
+  assert.deepEqual(result.warnings, ['not run, because two failed: three'])
+  assert.equal(result.ok, false)
+})
+
+test('a task is stopped soon after the run is cancelled', linux, () => {
+  const repo = makeRepo()
+  const { run, args, options } = send(repo, { tasks: { slow: `for b in $(git --git-dir "${repo.remote}" for-each-ref --format='%(refname)' refs/heads/imperius); do git --git-dir "${repo.remote}" update-ref -d $b; done; sleep 60`, next: 'true' } }, { minute: 1000 })
+  const begin = Date.now()
+  const child = spawnSync(process.execPath, args, options)
+  assert.equal(child.stdout.trimEnd().split('\n').at(-1), `imperius ${run}: error`)
+  assert.ok(Date.now() - begin < 30000)
+  assert.equal(execFileSync('git', ['--git-dir', repo.remote, 'branch', '--list', 'imperius/*'], { encoding: 'utf8' }).trim(), '')
+})
+
 test('a cancelled run leaves no result behind', linux, () => {
   const repo = makeRepo()
   const { run, args, options } = send(repo, { tasks: { test: `git --git-dir "${repo.remote}" update-ref -d refs/heads/imperius/$(git --git-dir "${repo.remote}" for-each-ref --format='%(refname:lstrip=3)' 'refs/heads/imperius/*' | grep -v -- '-s$')` } })

@@ -30,6 +30,8 @@ claude plugin install imperius@imperius
 
 The plugin includes the command, so it works on its own. Ask Claude to check your changes, or type `/imperius:imperius ci`.
 
+When a session starts in a project with an `imperius.json`, the plugin tells Claude which tasks it has, in one line. In any other project it says nothing.
+
 ### In your terminal
 
 To use `imperius` in your own terminal:
@@ -75,11 +77,15 @@ The first run creates a cloud session. Claude Code may ask whether you trust a f
 | `imperius ci` | Runs the tasks listed in `ci`. `imperius ci e2e` adds another. |
 | `imperius prs [numbers]` | Checks [pull requests](#pull-requests). |
 | `imperius connect <link>` | Uses a [cloud session you created](#connect-the-manual-way). |
+| `imperius status` | Shows what this computer is running for this repository, and how each task went. |
+| `imperius stop` | Stops the runs of this conversation or terminal, also in the cloud. |
 | `imperius close` | Lists the cloud sessions to archive. |
 
 | Option | What it does |
 |---|---|
 | `--filter TEXT` | Reaches your tasks as the variable `IMPERIUS_FILTER`. Your commands decide how to use it. |
+| `--fail-fast` | Stops at the first task that fails, so you know sooner. The output names the tasks that did not run. |
+| `--parallel` | Does not wait for another run: it uses one more cloud session, up to three. Each one spends plan usage. It has no effect with `connect codex:` or `connect ssh:`. |
 | `--with NAME=DIR` | Uses the files of a folder for [another repository](#several-repositories). It can be repeated. |
 | `--allow-public` | Allows a run on a public repository. Read [Privacy](#privacy) first. |
 | `--dependabot` | With `prs`, includes Dependabot pull requests. |
@@ -93,7 +99,7 @@ The first run creates a cloud session. Claude Code may ask whether you trust a f
 | `1` | Something failed |
 | `2` | It could not be checked |
 
-The output has one line per task, the end of the log of each failure and the folder with the full logs and artifacts.
+Each task is reported as soon as it ends. The final output has one line per task, what failed and the folder with the full logs and artifacts. What failed means the lines of the log that name a failed test or an error, with repeated ones counted. If Imperius recognizes none, it shows the end of the log.
 
 ## `imperius.json`
 
@@ -132,7 +138,7 @@ It lives in the root of the repository and is committed to git.
 - Commands run with `bash` in the root of the repository, on Linux, whatever your system is. `CI=true` is set.
 - Tasks run in order, and a failure does not stop the next ones.
 - An unknown key or a wrong value is an error before anything is sent.
-- These names are reserved: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `help`, `version`, `install` and `merge`.
+- These names are reserved: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `help`, `version`, `install` and `merge`.
 - The installation is reused in the same cloud machine while the install command, `env`, the Node.js version, the lockfiles and the manifests such as `package.json` do not change. Without a lockfile it always runs.
 - Artifacts over 50 MB each, or 200 MB in total, are left out with a warning.
 
@@ -241,12 +247,12 @@ imperius ci
 1. Imperius builds a commit with the files on your disk, using a separate git index. Its parent is the last commit of your branch that is already on GitHub. Local commits you have not pushed travel as content, not as history.
 2. It adds the runner and the plan, and pushes them to a temporary branch, `imperius/<run>`.
 3. It asks the cloud session to start the runner. The session is told not to edit, commit or diagnose anything.
-4. The runner installs, starts the services, runs the tasks and pushes the result to `imperius/<run>-r`. An empty branch, `imperius/<run>-s`, tells your computer that it has started.
-5. Your computer downloads the result and deletes the three branches. Branches left behind by an interruption are deleted by a later run, once they are a day old.
+4. The runner installs, starts the services, runs the tasks and pushes the result to `imperius/<run>-r`. An empty branch, `imperius/<run>-s`, tells your computer that it has started and how each task went.
+5. Your computer downloads the result and deletes the three branches. Branches left behind by an interruption are deleted by a later run, once they are a day old. If you interrupt a run, or use `imperius stop`, the runner sees that its branch is gone and stops within a minute.
 
 The verdict comes from the exit codes of your commands, not from what the model says.
 
-Each local Claude Code session uses its own cloud session per repository. A normal terminal uses one per repository. Runs that share a session take turns.
+Each local Claude Code session uses its own cloud session per repository. A normal terminal uses one per repository. Runs that share a session take turns, unless you use `--parallel`.
 
 Cloud sessions can only be archived on the web. `imperius close` lists the links. After archiving them, run `imperius close --done`.
 
@@ -330,4 +336,7 @@ Each claim names the automated test behind it.
 | **Pull requests are checked already merged** | Each one is merged into its base first. A conflict counts as a failure. | [pr merges into base](../test/runner.test.mjs), [pr conflict is a failed step named merge](../test/runner.test.mjs) |
 | **Unchecked never means passed** | A lost, incomplete or contradictory result has its own exit code, `2`, and publishes no status. | [exitCode](../test/results.test.mjs), [publish says nothing when it could not check](../test/pulls.test.mjs) |
 | **Files that look private stop the run** | If a new or changed file is named like a secret, nothing is sent. | [refuses private files that are untracked](../test/snapshot.test.mjs), [refuses private files committed locally but never pushed](../test/snapshot.test.mjs) |
+| **You read what failed, not the whole log** | The lines about what passed are left out. | [a log is reduced to what failed](../test/digest.test.mjs), [the usual tools are recognized](../test/digest.test.mjs) |
+| **You know how it goes before it ends** | Each task is reported as it finishes. | [progress is shown as each task ends, status repeats it and stop ends the run](../test/cli.test.mjs) |
+| **Cancelling stops the cloud too** | The task in progress is killed. | [a task is stopped soon after the run is cancelled](../test/runner.test.mjs) |
 | **Each run starts with an empty database** | If you ask for PostgreSQL or Redis, they are ready before your tasks start. | [postgres gives an empty database per run](../test/runner.test.mjs), [redis is empty per run](../test/runner.test.mjs) |

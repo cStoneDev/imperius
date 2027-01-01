@@ -1,7 +1,7 @@
 ---
 name: imperius
 description: Runs the project's tests, builds, linters, end-to-end tests and pull request checks in a Claude Code cloud session instead of on this computer, using the files as they are on disk, uncommitted changes included. Use it in a repository that has an imperius.json whenever you would run those checks, before saying that a change works, and when the user asks to check pull requests, run CI or run something "in the cloud". Also use it when the user asks to set up or diagnose Imperius.
-argument-hint: "[task... | ci | prs [numbers] | init | doctor | connect <link> | close]"
+argument-hint: "[task... | ci | prs [numbers] | init | doctor | status | stop | connect <link> | close]"
 ---
 
 # Imperius
@@ -24,6 +24,8 @@ If the user invoked this skill with arguments, they are the command: $ARGUMENTS
 | `connect <link>` | Uses a cloud session the user created by hand |
 | `connect codex:ID` | Runs in a Codex Cloud task of the user's ChatGPT plan instead of a Claude session. The user must create that task on the Codex web page, not from the command line, and ask it for `$CODEX_THREAD_ID` |
 | `connect ssh:NAME` | Runs on a machine reached over SSH instead of a Claude session |
+| `status` | Shows what is running for this repository and how each task went |
+| `stop` | Stops the runs of this conversation, also in the cloud |
 | `close` | Lists the cloud sessions to archive. `--done` forgets them |
 
 Options: `--filter TEXT` reaches the tasks as `IMPERIUS_FILTER` and only has an effect if the project's commands read it. `--dependabot` includes Dependabot pull requests. `--all` makes `close` list every repository.
@@ -33,6 +35,10 @@ If that path is empty or still shows a variable, you are not in Claude Code. Use
 ## Running tasks, `ci` and `prs`
 
 - Put all the tasks you need in one command. Runs that share a cloud session wait for each other, and each one spends plan usage.
+- Add `--fail-fast` while you are fixing something: you get the first failure without waiting for the other tasks. Leave it out of the final check.
+- Add `--parallel` only when two independent runs are worth the extra plan usage, such as two halves of a long suite split with `--filter`. It uses up to three sessions.
+- Each task is reported as it ends, as `[1/3] PASS lint (12s)`. To see how a run goes, use `status` once, not in a loop.
+- If the code being checked is already out of date, run `stop` and launch it again. Killing the local process alone may leave the cloud working.
 - A run takes minutes, and up to two hours. Start it in the background and do other work meanwhile. Never start a second copy because the first one is slow.
   - Claude Code: the Bash tool with `run_in_background: true` and `timeout: 7200000`. Do not poll or sleep: you are notified when it ends.
   - OpenCode: the `shell` tool with `background: true` and no `timeout`, which would stop the run. Do not poll: you are notified when it ends.
@@ -45,7 +51,7 @@ If that path is empty or still shows a variable, you are not in Claude Code. Use
 | Exit code | Meaning | What to do |
 |---|---|---|
 | `0` | Everything that ran passed | Say which tasks passed |
-| `1` | At least one task failed | Read the output and the logs in the `Details:` folder, and fix the cause |
+| `1` | At least one task failed | The output lists the failed tests and the distinct error messages, each with how many times it appeared. Start there, open the log in the `Details:` folder only for what is missing, and fix the cause |
 | `2` | It could not be checked | Never report it as passed, nor as a failure of the code. Give the reason and solve it, or tell the user what is missing |
 
 - Mention every `WARNING` line to the user.

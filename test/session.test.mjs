@@ -170,6 +170,28 @@ test('two dispatches create a single session and take turns', async () => {
   assert.equal(calls.length, 1)
 })
 
+test('with parallel, a busy session is not waited for, up to three', async () => {
+  const ids = [NEW, NEWER, 'session_01NewEEEEEEEEEEEEEEEEEEE']
+  const runs = []
+  for (const id of ids) runs.push(await dispatch(repo, RUN, { createDir, launch: launcher(id, []), parallel: true }))
+  assert.deepEqual(runs.map((run) => run.id), ids)
+  let fourth
+  const pending = dispatch(repo, RUN, { createDir, launch: () => assert.fail('must not create'), parallel: true }).then((r) => { fourth = r })
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(fourth, undefined)
+  runs[0].release()
+  await pending
+  assert.equal(fourth.id, NEW)
+  fourth.release()
+  runs[2].release()
+  // A free one is used again instead of creating more.
+  const again = await dispatch(repo, RUN, { createDir, launch: () => assert.fail('must not create'), parallel: true })
+  assert.equal(again.id, NEW)
+  again.release()
+  runs[1].release()
+  assert.equal(listSessions({ repo }).length, 3)
+})
+
 test('second acquire waits for the first', async () => {
   const release = await acquire('k', { poll: 5 })
   let got = false

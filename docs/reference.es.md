@@ -30,6 +30,8 @@ claude plugin install imperius@imperius
 
 El plugin incluye la orden, así que funciona por sí solo. Pídele a Claude que compruebe tus cambios o escribe `/imperius:imperius ci`.
 
+Al empezar una sesión en un proyecto con `imperius.json`, el plugin le dice a Claude qué tareas tiene, en una línea. En cualquier otro proyecto no dice nada.
+
 ### En tu terminal
 
 Para usar `imperius` en tu propia terminal:
@@ -75,12 +77,16 @@ La primera ejecución crea una sesión en la nube. Claude Code puede preguntar s
 | `imperius ci` | Ejecuta las tareas de `ci`. `imperius ci e2e` añade otra. |
 | `imperius prs [números]` | Comprueba [pull requests](#pull-requests). |
 | `imperius connect <enlace>` | Usa una [sesión en la nube creada por ti](#connect-la-vía-manual). |
+| `imperius status` | Muestra lo que este equipo está ejecutando para este repositorio y cómo ha ido cada tarea. |
+| `imperius stop` | Detiene las ejecuciones de esta conversación o terminal, también en la nube. |
 | `imperius close` | Muestra las sesiones en la nube por archivar. |
 
 | Opción | Qué hace |
 |---|---|
 | `--filter TEXTO` | Llega a tus tareas en la variable `IMPERIUS_FILTER`. Tus comandos deciden cómo usarla. |
 | `--with NOMBRE=CARPETA` | Usa los archivos de una carpeta para [otro repositorio](#varios-repositorios). Se puede repetir. |
+| `--fail-fast` | Se detiene en la primera tarea que falle, para que lo sepas antes. La salida nombra las que no se han ejecutado. |
+| `--parallel` | No espera a otra ejecución: usa una sesión más en la nube, hasta tres. Cada una gasta uso de tu plan. No tiene efecto con `connect codex:` ni `connect ssh:`. |
 | `--allow-public` | Permite una ejecución en un repositorio público. Lee antes [Privacidad](#privacidad). |
 | `--dependabot` | Con `prs`, incluye las pull requests de Dependabot. |
 | `--all` | Con `close`, muestra las sesiones de todos los repositorios. |
@@ -93,7 +99,7 @@ La primera ejecución crea una sesión en la nube. Claude Code puede preguntar s
 | `1` | Algo falló |
 | `2` | No se pudo comprobar |
 
-La salida muestra una línea por tarea, el final del registro de cada fallo y la carpeta con los registros completos y los artefactos. Los mensajes están en inglés.
+Cada tarea se anuncia en cuanto acaba. La salida final muestra una línea por tarea, lo que ha fallado y la carpeta con los registros completos y los artefactos. Lo que ha fallado son las líneas del registro que nombran una prueba fallida o un error, con las repetidas contadas. Si Imperius no reconoce ninguna, muestra el final del registro. Los mensajes están en inglés.
 
 ## `imperius.json`
 
@@ -132,7 +138,7 @@ Está en la raíz del repositorio y se guarda en git.
 - Los comandos corren con `bash` en la raíz del repositorio, en Linux, sea cual sea tu sistema. Se define `CI=true`.
 - Las tareas corren en orden, y un fallo no detiene las siguientes.
 - Una clave desconocida o un valor incorrecto es un error antes de enviar nada.
-- Estos nombres están reservados: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `help`, `version`, `install` y `merge`.
+- Estos nombres están reservados: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `help`, `version`, `install` y `merge`.
 - La instalación se reutiliza en la misma máquina de la nube mientras no cambien el comando de instalación, `env`, la versión de Node.js ni los archivos de bloqueo de dependencias, como `package-lock.json`, ni los manifiestos, como `package.json`. Si no hay ninguno de los primeros, se instala siempre.
 - Los artefactos de más de 50 MB, o que superen 200 MB en total, se descartan con un aviso.
 
@@ -241,12 +247,12 @@ imperius ci
 1. Imperius crea un commit con los archivos de tu disco, usando un índice de git aparte. Su padre es el último commit de tu rama que ya está en GitHub. Los commits locales sin subir viajan como contenido, no como historial.
 2. Añade el ejecutor y el plan, y los sube a una rama temporal, `imperius/<run>`.
 3. Pide a la sesión en la nube que arranque el ejecutor. La sesión tiene la instrucción de no editar, no hacer commits y no diagnosticar nada.
-4. El ejecutor instala, arranca los servicios, corre las tareas y sube el resultado a `imperius/<run>-r`. Una rama vacía, `imperius/<run>-s`, avisa a tu equipo de que ha empezado.
-5. Tu equipo descarga el resultado y borra las tres ramas. Las que deje una interrupción las borra una ejecución posterior, cuando tengan más de un día.
+4. El ejecutor instala, arranca los servicios, corre las tareas y sube el resultado a `imperius/<run>-r`. Una rama vacía, `imperius/<run>-s`, avisa a tu equipo de que ha empezado y de cómo va cada tarea.
+5. Tu equipo descarga el resultado y borra las tres ramas. Las que deje una interrupción las borra una ejecución posterior, cuando tengan más de un día. Si interrumpes una ejecución, o usas `imperius stop`, el ejecutor ve que su rama ya no está y se detiene en menos de un minuto.
 
 El resultado sale de los códigos de salida de tus comandos, no de lo que diga el modelo.
 
-Cada sesión local de Claude Code usa su propia sesión en la nube por repositorio. Una terminal normal usa una por repositorio. Las ejecuciones que comparten sesión esperan su turno.
+Cada sesión local de Claude Code usa su propia sesión en la nube por repositorio. Una terminal normal usa una por repositorio. Las ejecuciones que comparten sesión esperan su turno, salvo que uses `--parallel`.
 
 Las sesiones en la nube solo se pueden archivar en la web. `imperius close` muestra los enlaces. Cuando las hayas archivado, ejecuta `imperius close --done`.
 
@@ -330,4 +336,7 @@ Cada afirmación indica la prueba automática que la respalda.
 | **Las pull requests se comprueban ya fusionadas** | Cada una se fusiona antes con su base. Un conflicto cuenta como fallo. | [pr merges into base](../test/runner.test.mjs), [pr conflict is a failed step named merge](../test/runner.test.mjs) |
 | **Lo que no se comprobó nunca cuenta como correcto** | Un resultado perdido, incompleto o contradictorio tiene su propio código de salida, `2`, y no publica ningún estado. | [exitCode](../test/results.test.mjs), [publish says nothing when it could not check](../test/pulls.test.mjs) |
 | **Los archivos que parecen privados detienen la ejecución** | Si un archivo nuevo o modificado tiene nombre de secreto, no se envía nada. | [refuses private files that are untracked](../test/snapshot.test.mjs), [refuses private files committed locally but never pushed](../test/snapshot.test.mjs) |
+| **Lees lo que ha fallado, no todo el registro** | Se omiten las líneas de lo que ha pasado. | [a log is reduced to what failed](../test/digest.test.mjs), [the usual tools are recognized](../test/digest.test.mjs) |
+| **Sabes cómo va antes de que termine** | Cada tarea se anuncia al acabar. | [progress is shown as each task ends, status repeats it and stop ends the run](../test/cli.test.mjs) |
+| **Cancelar también detiene la nube** | Se corta la tarea en curso. | [a task is stopped soon after the run is cancelled](../test/runner.test.mjs) |
 | **Cada ejecución empieza con una base de datos vacía** | Si pides PostgreSQL o Redis, están listos antes de que empiecen tus tareas. | [postgres gives an empty database per run](../test/runner.test.mjs), [redis is empty per run](../test/runner.test.mjs) |

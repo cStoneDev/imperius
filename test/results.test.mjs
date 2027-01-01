@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { UserError } from '../src/exec.mjs'
 import { download, exitCode, summarize, waitFor } from '../src/results.mjs'
-import { makeRepo, tempDir } from './helpers.mjs'
+import { makeRepo, tempDir, write } from './helpers.mjs'
 
 const RUN = 'abcd1234-m0abcde'
 const good = { version: 1, run: RUN, ok: true, error: null, minutes: 1, pr: null, steps: [{ name: 'test', ok: true, seconds: 3, timedOut: false, tail: '' }], warnings: [] }
@@ -104,6 +104,18 @@ test('summarize', () => {
   assert.match(text, /^ +one\n +two$/m)
   assert.match(text, /^WARNING no artifacts$/m)
   assert.ok(text.includes('/tmp/detail'))
+})
+
+test('summarize shows the failures of the whole log instead of its end', () => {
+  const dir = tempDir()
+  write(dir, 'logs/e2e.log', `✘ signs in\n${'✓ fine\n'.repeat(100)}`)
+  const step = { name: 'e2e', ok: false, seconds: 9, timedOut: false, tail: '✓ fine\n✓ fine' }
+  const text = summarize({ ...good, ok: false, steps: [step] }, dir)
+  assert.match(text, /^ {4}✘ signs in$/m)
+  assert.doesNotMatch(text, /fine/)
+  // A name that leaves the folder is never read.
+  write(dir, 'secret.log', '✘ secret')
+  assert.doesNotMatch(summarize({ ...good, ok: false, steps: [{ ...step, name: '../secret' }] }, dir), /✘ secret/)
 })
 
 test('summarize strips terminal control sequences and forged lines', () => {

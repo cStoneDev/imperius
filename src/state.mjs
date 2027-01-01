@@ -69,6 +69,12 @@ function tryAcquire(key) {
   }
 }
 
+export function isFree(key) {
+  const release = tryAcquire(key)
+  release?.()
+  return !!release
+}
+
 // Waits for the lock. Resolves to the function that releases it.
 export async function acquire(key, { signal, poll = 500, onWait } = {}) {
   for (let waited = false; ; waited = true) {

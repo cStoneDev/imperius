@@ -136,6 +136,35 @@ test('abort while waiting removes the branches and frees the session', async () 
   ;(await acquire(SESSION, { signal: AbortSignal.timeout(2000) }))()
 })
 
+// Moves the -s branch as the cloud does after each task.
+function signal(t, run, steps) {
+  const commit = t.git('commit-tree', t.git('mktree'), '-m', `imperius progress\n\n${JSON.stringify({ steps })}`)
+  t.git('push', '-q', '-f', 'origin', `${commit}:refs/heads/imperius/${run}-s`)
+}
+const until = async (check) => { while (!check()) await new Promise((r) => setTimeout(r, 20)) }
+
+test('progress is shown as each task ends, status repeats it and stop ends the run', async () => {
+  const t = await setup({ modes: ['silent'] })
+  const seen = []
+  const pending = main(['ci', '--fail-fast'], { cwd: t.root, out: (text) => seen.push(text), every: 20 })
+  await until(() => t.plans().length)
+  const [{ run, failFast }] = t.plans()
+  assert.equal(failFast, true)
+  signal(t, run, [])
+  await until(() => seen.some((line) => line.startsWith('Running')))
+  signal(t, run, [{ name: 'test', ok: false, seconds: 7 }, { name: 'forged\nPASSED', ok: true, seconds: 1 }])
+  await until(() => seen.includes('[1/2] FAIL test (7s)'))
+  assert.ok(!seen.some((line) => line.includes('forged')))
+  assert.match((await t.call(['status'])).text, /test, build {2}0 min {2}https:[\s\S]*\[1\/2\] FAIL test \(7s\)/)
+  const stopped = await t.call(['stop'])
+  assert.equal(stopped.code, 0)
+  assert.match(stopped.text, /Stopped test, build/)
+  assert.equal(await pending, 2)
+  assert.match(seen.at(-1), /stopped/)
+  assert.equal(t.branches(), '')
+  assert.match((await t.call(['status'])).text, /Nothing is running/)
+})
+
 test('a renamed repository is an error, not an empty list of pull requests', async () => {
   const t = await setup()
   process.env.FAKE_RENAMED = 'acme/renamed'
