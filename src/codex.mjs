@@ -12,8 +12,9 @@ const BUSY = 120000
 export const threadOf = (text) => (/^codex:/.test(String(text ?? '')) ? UUID.exec(text)?.[0].toLowerCase() ?? null : null)
 
 export function checkCodex() {
-  const version = run('codex', ['--version'])
-  run('codex', ['login', 'status'])
+  const attempt = (args, problem) => { try { return run('codex', args) } catch { throw new UserError(problem) } }
+  const version = attempt(['--version'], 'Codex is not installed. Install its command line: https://learn.chatgpt.com/docs/developer-commands')
+  attempt(['login', 'status'], 'You are not signed in to Codex. Run `codex login` with your ChatGPT account.')
   return version
 }
 

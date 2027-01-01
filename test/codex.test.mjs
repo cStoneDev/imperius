@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { main } from '../src/cli.mjs'
@@ -111,7 +111,8 @@ test('a task still closing its last turn gets the order again, and one that neve
 test('without signing in to Codex the task is not connected', async () => {
   const t = setup()
   process.env.FAKE_LOGGED_OUT = '1'
-  assert.equal((await t.call(['connect', `codex:${ID}`])).code, 2)
+  const { code, text } = await t.call(['connect', `codex:${ID}`])
+  assert.equal(code, 2)
+  assert.match(text, /codex login/)
   assert.equal(connectedThread(repo), null)
-  writeFileSync(process.env.FAKE_LOG, '')
 })
