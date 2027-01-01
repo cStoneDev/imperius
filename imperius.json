@@ -7,7 +7,7 @@
     "IMPERIUS_TEST_SERVICES": "1"
   },
   "tasks": {
-    "test": "node --test",
+    "test": "node --test --test-reporter=spec",
     "package": "npm pack --dry-run",
     "bench": {
       "run": "bash bench/workload.sh",

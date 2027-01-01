@@ -232,7 +232,11 @@ test('creation failure explains the manual way', async () => {
 })
 
 const created = () => JSON.parse(readFileSync(process.env.FAKE_LOG + '.create', 'utf8'))
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = (pid) => {
+  try { process.kill(pid, 0) } catch { return false }
+  // A dead process that nobody has collected yet still answers to signal 0 on Linux.
+  try { return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8')) } catch { return process.platform !== 'linux' }
+}
 
 test('the system launcher runs claude in a terminal and returns its output', async () => {
   const prompt = firstPrompt(repo, RUN)
