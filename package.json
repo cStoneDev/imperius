@@ -1,6 +1,6 @@
 {
   "name": "imperius",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check your working tree and pull requests in a Claude Code cloud session",
   "type": "module",
   "bin": { "imperius": "bin/imperius.mjs" },

@@ -4,14 +4,19 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Added
+
+- **Experimental:** `imperius connect ssh:NAME` runs on a machine reached over SSH, such as the one of a Codex Cloud task in the paid ChatGPT plans. It needs neither Claude Code nor temporary branches on GitHub. It is tested against a real SSH server, **not yet on a Codex machine**: if you try it, [tell us how it went](https://github.com/cStoneDev/imperius/issues).
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
 
 - `repos`: a task can use other repositories, such as the API of a web application. They are brought from GitHub, or from a folder with `--with`.
 - `IMPERIUS_CHROME`: path of the Chromium that the cloud machine includes, for browser tests.
-- Experimental: `imperius connect ssh:NAME` runs on a machine reached over SSH, such as the one of a Codex Cloud task, without going through GitHub.
-- Experimental: the skill also works from Codex and OpenCode.
+- Experimental: the skill also works from Codex and OpenCode. The tests still run in a Claude Code cloud session.
 
 ### Fixed
 
@@ -38,6 +43,7 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/cStoneDev/imperius/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cStoneDev/imperius/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cStoneDev/imperius/releases/tag/v0.1.0
