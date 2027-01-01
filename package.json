@@ -1,10 +1,10 @@
 {
   "name": "imperius",
-  "version": "0.4.0",
+  "version": "0.9.0",
   "description": "Check your working tree and pull requests in a Claude Code cloud session",
   "type": "module",
   "bin": { "imperius": "bin/imperius.mjs" },
-  "files": ["bin", "src", "skills", ".claude-plugin", "CHANGELOG.md"],
+  "files": ["bin", "src", "skills", "hooks", ".claude-plugin", "CHANGELOG.md"],
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test" },
   "license": "MIT",

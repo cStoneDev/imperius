@@ -1,7 +1,7 @@
 // Runs in the cloud machine, alone: it travels inside the temporary branch imperius/<run>,
 // next to plan.json. It checks the parent of that commit and answers in imperius/<run>-r.
 // Usage, from the repository: node runner.mjs <run>
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -29,6 +29,9 @@ const IDENTITY = { GIT_AUTHOR_NAME: 'imperius', GIT_AUTHOR_EMAIL: 'imperius@loca
 
 const started = Date.now()
 let deadline = started + 110 * MINUTE
+const cancelled = () => new Error('the run was cancelled')
+let isCancelled = false
+let stopStep = null
 const outOfTime = () => new Error('the run reached its total time limit')
 
 function call(command, args, options = {}) {
@@ -96,6 +99,7 @@ async function runTask(name, { run, timeout }, cwd, env) {
 function step(name, command, cwd, env, limit = Infinity) {
   const left = deadline - Date.now()
   if (left <= 0) throw outOfTime()
+  if (isCancelled) throw cancelled()
   const allowed = Math.min(limit, left)
   return new Promise((done, reject) => {
     const begin = Date.now()
@@ -106,6 +110,7 @@ function step(name, command, cwd, env, limit = Infinity) {
     let grace
     const child = spawn('bash', ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* nothing left */ } }
+    stopStep = kill
     const timer = setTimeout(() => { timedOut = true; kill() }, allowed)
     const keep = (chunk) => {
       chunks.push(chunk)
@@ -126,6 +131,8 @@ function step(name, command, cwd, env, limit = Infinity) {
     })
     child.on('close', (code) => {
       clearTimeout(grace)
+      stopStep = null
+      if (isCancelled) return reject(cancelled())
       try {
         let log = Buffer.concat(chunks).toString('utf8')
         if (cut) log = `[imperius] the beginning of this log was dropped\n${log}`
@@ -314,14 +321,41 @@ function collect(work, patterns, since) {
   }
 }
 
+// Whoever sent the run deletes its branch to cancel it: stop spending time on it.
+function watchForCancel(repo) {
+  const gone = () => new Promise((done) => {
+    execFile('git', ['ls-remote', '--heads', 'origin', `refs/heads/imperius/${RUN}`], { cwd: repo, timeout: MINUTE }, (error, stdout) => done(!error && !stdout.trim()))
+  })
+  let busy = false
+  return setInterval(async () => {
+    if (busy || isCancelled) return
+    busy = true
+    if (await gone() && await gone()) {
+      isCancelled = true
+      stopStep?.()
+    }
+    busy = false
+  }, MINUTE / 2)
+}
+
+// Tells the computer that is waiting how the run goes. The commits are empty: if that computer has
+// just given up, nobody deletes this branch, and it must not hold any code. For the same reason,
+// once it has been deleted the lease keeps an update from creating it again.
+let lastSignal = ''
+function report(repo, next) {
+  const steps = result.steps.map(({ name, ok, seconds }) => ({ name, ok, seconds }))
+  const message = `imperius ${next ? 'progress' : 'start'} ${RUN} [skip ci]\n\n${JSON.stringify({ steps, next })}`
+  const branch = `refs/heads/imperius/${RUN}-s`
+  const commit = git(repo, ['commit-tree', git(repo, ['mktree']), '-m', message], { env: { ...process.env, ...IDENTITY } })
+  git(repo, ['push', '--quiet', `--force-with-lease=${branch}:${lastSignal}`, 'origin', `${commit}:${branch}`], next ? { timeout: 30000 } : {})
+  lastSignal = commit
+}
+
 async function check(repo) {
   const ref = `refs/imperius/${RUN}`
   git(repo, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/imperius/${RUN}:${ref}`])
   const plan = readPlan(git(repo, ['show', `${ref}:.imperius/plan.json`]))
-  // Tells the computer that is waiting that the run has started. The commit is empty: if that
-  // computer has just given up, nobody deletes this branch, and it must not hold any code.
-  const signal = git(repo, ['commit-tree', git(repo, ['mktree']), '-m', `imperius start ${RUN} [skip ci]`], { env: { ...process.env, ...IDENTITY } })
-  git(repo, ['push', '--quiet', 'origin', `${signal}:refs/heads/imperius/${RUN}-s`])
+  report(repo)
   const { config, pr } = plan
   result.pr = pr ?? null
   deadline = started + config.timeout * MINUTE
@@ -351,7 +385,15 @@ async function check(repo) {
   writeFileSync(mark, '')
   const since = statSync(mark).ctimeMs
   try {
-    for (const name of new Set(plan.tasks)) await runTask(name, config.tasks[name], work, env)
+    const tasks = [...new Set(plan.tasks)]
+    for (const [i, name] of tasks.entries()) {
+      if (result.steps.length) try { report(repo, name) } catch { /* the result is what matters */ }
+      await runTask(name, config.tasks[name], work, env)
+      if (plan.failFast && !result.steps.at(-1).ok && i + 1 < tasks.length) {
+        result.warnings.push(`not run, because ${name} failed: ${tasks.slice(i + 1).join(', ')}`)
+        break
+      }
+    }
   } finally {
     collect(work, config.artifacts, since)
   }
@@ -385,17 +427,21 @@ async function answer(repo) {
 
 let word = 'error'
 let state = null
+let watch = null
 try {
   if (!/^[0-9a-z]{8}-[0-9a-z]+$/.test(RUN)) throw new Error('usage: node runner.mjs <run>')
   const repo = realpathSync(git(process.cwd(), ['rev-parse', '--show-toplevel']))
   try {
     state = await takeOver()
+    watch = watchForCancel(repo)
     await check(repo)
     result.ok = result.steps.length > 0 && result.steps.every((x) => x.ok)
   } catch (error) {
     result.ok = false
     result.error = String(error?.message || error || 'unknown error')
   }
+  clearInterval(watch)
+  if (isCancelled) await killAll(() => marked(`IMPERIUS_RUN=${RUN}`))
   if (redis?.pid) try { process.kill(-redis.pid, 'SIGKILL') } catch { /* already gone */ }
   await answer(repo)
   word = result.error !== null ? 'error' : result.ok ? 'passed' : 'failed'

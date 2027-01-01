@@ -85,6 +85,12 @@ PASS package (0s)
 PASSED in 0.3 min
 ```
 
+## Made for Claude
+
+- **It already knows.** Claude learns your project's tasks when the session starts.
+- **It reads only what failed.** A real browser run wrote 1,600 lines. Claude got 50: the failed tests and their causes.
+- **It does not wait in the dark.** Each task is reported as it ends. `--fail-fast` brings the first failure, `--parallel` runs side by side and `imperius stop` stops the cloud too.
+
 ## Trust
 
 - **Your work is never touched.** Not your branch, not your index, not your files.

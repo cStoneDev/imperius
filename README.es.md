@@ -85,6 +85,12 @@ PASS package (0s)
 PASSED in 0.3 min
 ```
 
+## Hecho para Claude
+
+- **Ya lo sabe.** Claude conoce las tareas de tu proyecto al empezar la sesión.
+- **Solo lee lo que ha fallado.** Una ejecución real de navegador escribió 1600 líneas. Claude recibió 50: las pruebas fallidas y sus causas.
+- **No espera a ciegas.** Cada tarea se anuncia al acabar. `--fail-fast` trae el primer fallo, `--parallel` ejecuta a la vez e `imperius stop` detiene también la nube.
+
 ## Confía
 
 - **Tu trabajo no se toca.** Ni tu rama, ni tu índice, ni tus archivos.

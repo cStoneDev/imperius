@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { run as runProgram, tool, UserError } from './exec.mjs'
 import { threadOf } from './codex.mjs'
 import { machineName } from './machine.mjs'
-import { acquire, home, readSessions, updateSessions } from './state.mjs'
+import { acquire, home, isFree, readSessions, updateSessions } from './state.mjs'
 
 const RUN = /^[0-9a-z]{8}-[0-9a-z]{1,12}$/
 const ID = /^(session|cse)_[A-Za-z0-9]{20,64}$/
@@ -56,7 +56,7 @@ export const codexOrder = (repo, run) => `${RUNNER_ONLY} ${order(repo, run).repl
 export const firstPrompt = (repo, run) => `${RUNNER_ONLY} ${order(repo, run)}`
 
 // The conversation that runs imperius, in Claude Code, Codex or OpenCode. Each has its own cloud session.
-const caller = () => process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || 'terminal'
+export const caller = () => process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID || process.env.OPENCODE_SESSION_ID || 'terminal'
 
 const localKey = (repo) => `${caller()}:${repo.slug}`
 const linkedKey = (repo) => `connected:${repo.slug}`
@@ -128,16 +128,27 @@ Then connect it from your repository:
   imperius connect <link>`)
 }
 
+// How many sessions a conversation may use at once with --parallel. Each one spends plan usage.
+const PARALLEL = 3
+
+// The first session that nobody is using, or one that is still to be created. If all are busy, the first.
+function freeKey(own, linked) {
+  const sessions = readSessions()
+  const keys = Array.from({ length: PARALLEL }, (_, i) => (i ? `${own}#${i + 1}` : own))
+  return keys.find((key) => isFree((sessions[key] ?? (key === own ? sessions[linked] : null))?.id ?? key)) ?? own
+}
+
 // Picks a session (own, connected, new), locks it and sends it the order.
 // The caller releases the lock when the run is over.
-export async function dispatch(repo, run, { createDir, signal, timeout = 120000, launch = launchSystem } = {}) {
+export async function dispatch(repo, run, { createDir, signal, timeout = 120000, launch = launchSystem, parallel = false } = {}) {
   const text = order(repo, run)
   const onWait = () => process.stderr.write('Waiting for another imperius run to finish with this session...\n')
   const lock = (key) => acquire(key, { signal, onWait })
-  const own = localKey(repo)
   for (;;) {
+    const own = parallel ? freeKey(localKey(repo), linkedKey(repo)) : localKey(repo)
+    const keys = own === localKey(repo) ? [own, linkedKey(repo)] : [own]
     const sessions = readSessions()
-    const key = [own, linkedKey(repo)].find((k) => sessions[k])
+    const key = keys.find((k) => sessions[k])
     if (key) {
       const { id } = sessions[key]
       if (!ID.test(id)) {
@@ -162,7 +173,7 @@ export async function dispatch(repo, run, { createDir, signal, timeout = 120000,
     const releaseKey = await lock(own)
     try {
       const now = readSessions()
-      if (now[own] || now[linkedKey(repo)]) continue
+      if (keys.some((k) => now[k])) continue
       const cwd = await createDir()
       const output = await launch({ cwd, prompt: firstPrompt(repo, run), timeout, signal })
       signal?.throwIfAborted()

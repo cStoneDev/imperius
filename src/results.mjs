@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify, stripVTControlCharacters } from 'node:util'
+import { digest } from './digest.mjs'
 import { UserError, git, tool } from './exec.mjs'
 import { home } from './state.mjs'
 
@@ -12,18 +13,26 @@ const QUERY_TIMEOUT = 60000
 
 // Asynchronous and without retries: the loop is the retry, and `signal` must work at any moment.
 // `suffixes` are the branches that end the wait: -s when the run starts, -r with its result.
-export async function waitFor(repo, run, { deadline, every = 15000, signal, suffixes = ['-r'] }) {
+// With `onProgress`, -s is also watched: it moves after every task, and it is gone if the run was stopped.
+export async function waitFor(repo, run, { deadline, every = 15000, signal, suffixes = ['-r'], onProgress }) {
   const { cmd, prefix } = tool('git')
-  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', repo.remote ?? 'origin', ...suffixes.map((suffix) => `refs/heads/imperius/${run}${suffix}`)]
+  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', repo.remote ?? 'origin', ...[...suffixes, ...(onProgress ? ['-s'] : [])].map((suffix) => `refs/heads/imperius/${run}${suffix}`)]
+  let last
+  let missing = 0
   while (!signal?.aborted) {
     try {
-      await promisify(execFile)(cmd, args, {
+      const { stdout } = await promisify(execFile)(cmd, args, {
         signal, windowsHide: true, env: { ...process.env, ...repo.env, GIT_TERMINAL_PROMPT: '0' },
         timeout: Math.min(QUERY_TIMEOUT, Math.max(5000, deadline - Date.now())),
       })
-      return true
-    } catch {
-      // Not there yet, or the network is down.
+      if (suffixes.some((suffix) => stdout.includes(`imperius/${run}${suffix}\n`))) return true
+      missing = 0
+      const now = stdout.split('\t')[0]
+      if (now !== last) await onProgress()
+      last = now
+    } catch (error) {
+      // Not there yet, or the network is down. Git exits with 2 when it did connect and found nothing.
+      if (onProgress && error.code === 2 && ++missing === 2) return false
     }
     const left = deadline - Date.now()
     if (left <= 0) break
@@ -59,6 +68,21 @@ function extract(root, commit, dir) {
     git(root, [...safe, `--work-tree=${dir}`, 'checkout-index', '-a', '-f'], { env })
   } finally {
     rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+// What the cloud says about a run that goes on. It is not trusted: only the tasks that were asked for count.
+export function readProgress(repo, run, tasks) {
+  const ref = `refs/imperius/${run}-s`
+  try {
+    git(repo.root, ['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=',
+      repo.remote ?? 'origin', `+refs/heads/imperius/${run}-s:${ref}`], { env: { ...process.env, ...repo.env }, timeout: QUERY_TIMEOUT })
+    const { steps } = JSON.parse(git(repo.root, ['log', '-1', '--format=%b', ref]))
+    return steps.filter((step) => tasks.includes(step?.name) && typeof step.ok === 'boolean').map(({ name, ok, seconds }) => ({ name, ok, seconds: Number(seconds) }))
+  } catch {
+    return [] // only informative
+  } finally {
+    try { git(repo.root, ['update-ref', '-d', ref]) } catch { /* the fetch never created it */ }
   }
 }
 
@@ -100,11 +124,20 @@ export function clean(text) {
 
 export const oneLine = (text) => clean(text).replace(/\s+/g, ' ').trim()
 
+// The log comes from the cloud: its name is only used if it is a plain one.
+function failure({ name, tail }, dir) {
+  let log = tail
+  if (/^[a-z][a-z0-9-]*(?:_[a-z][a-z0-9-]*)?$/.test(name.replace(':', '_'))) {
+    try { log = readFileSync(join(dir, 'logs', `${name.replace(':', '_')}.log`), 'utf8') } catch { /* it could not be uploaded */ }
+  }
+  return (digest(clean(log)).join('\n') || clean(tail)).trimEnd()
+}
+
 export function summarize(result, dir) {
   const lines = []
   for (const step of result.steps) {
     lines.push(`${step.ok ? 'PASS' : 'FAIL'} ${oneLine(step.name)} (${Number(step.seconds)}s${step.timedOut ? ', timed out' : ''})`)
-    const tail = step.ok ? '' : clean(step.tail).trimEnd()
+    const tail = step.ok ? '' : failure(step, dir)
     if (tail) lines.push(tail.replace(/^/gm, '    '))
   }
   if (result.error !== null) lines.push(`ERROR ${oneLine(result.error)}`)
