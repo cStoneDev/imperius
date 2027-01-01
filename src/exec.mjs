@@ -24,7 +24,9 @@ export function run(name, args, options = {}) {
   const { cmd, prefix, shell } = tool(name)
   for (let attempt = 0; ; attempt++) {
     try {
-      return execFileSync(cmd, [...prefix, ...args], {
+      // With a shell, Node wants the whole command as one string.
+      const command = shell ? [[cmd, ...args].join(' '), []] : [cmd, [...prefix, ...args]]
+      return execFileSync(...command, {
         encoding: 'utf8', maxBuffer: 256 << 20, windowsHide: true, shell,
         stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], ...options,
       }).trimEnd()
