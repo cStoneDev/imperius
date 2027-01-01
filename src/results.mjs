@@ -1,0 +1,123 @@
+import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify, stripVTControlCharacters } from 'node:util'
+import { UserError, git, tool } from './exec.mjs'
+import { home } from './state.mjs'
+
+const RUN = /^[0-9a-z]{8}-[0-9a-z]+$/
+const QUERY_TIMEOUT = 60000
+
+// Asynchronous and without retries: the loop is the retry, and `signal` must work at any moment.
+export async function waitFor(repo, run, { deadline, every = 15000, signal }) {
+  const { cmd, prefix } = tool('git')
+  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', 'origin', `refs/heads/imperius/${run}-r`]
+  while (!signal?.aborted) {
+    try {
+      await promisify(execFile)(cmd, args, {
+        signal, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        timeout: Math.min(QUERY_TIMEOUT, Math.max(5000, deadline - Date.now())),
+      })
+      return true
+    } catch {
+      // Not there yet, or the network is down.
+    }
+    const left = deadline - Date.now()
+    if (left <= 0) break
+    // Rejects only when `signal` aborts, which ends the loop.
+    await sleep(Math.min(every, left), null, { signal }).catch(() => {})
+  }
+  return false
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function isResult(r) {
+  return isObject(r) && typeof r.ok === 'boolean' && (r.error === null || typeof r.error === 'string')
+    && typeof r.minutes === 'number' && (r.pr === null || isObject(r.pr))
+    && Array.isArray(r.steps) && r.steps.every((s) => isObject(s) && typeof s.name === 'string' && typeof s.ok === 'boolean'
+      && typeof s.seconds === 'number' && typeof s.timedOut === 'boolean' && typeof s.tail === 'string')
+    && Array.isArray(r.warnings) && r.warnings.every((w) => typeof w === 'string')
+}
+
+// The branch comes from the cloud and is not trusted: a throwaway index rejects paths such as
+// `..` or `.git`, links are written as plain files and its .gitattributes are ignored.
+function extract(root, commit, dir) {
+  const temp = mkdtempSync(join(tmpdir(), 'imperius-index-'))
+  try {
+    const env = {
+      ...process.env,
+      GIT_INDEX_FILE: join(temp, 'index'),
+      GIT_ATTR_SOURCE: git(root, ['hash-object', '-t', 'tree', '--stdin'], { input: '' }),
+    }
+    const safe = ['core.symlinks=false', 'core.autocrlf=false', 'core.protectNTFS=true', 'core.protectHFS=true', 'core.longpaths=true']
+      .flatMap((setting) => ['-c', setting])
+    git(root, [...safe, 'read-tree', commit], { env })
+    git(root, [...safe, `--work-tree=${dir}`, 'checkout-index', '-a', '-f'], { env })
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+export function download(repo, run) {
+  if (!RUN.test(run)) throw new UserError(`Invalid run id: ${clean(run)}`)
+  const dir = join(home(), 'results', run)
+  const ref = `refs/imperius/${run}`
+  try {
+    // An empty --refmap keeps the fetch from creating a remote-tracking branch as well.
+    git(repo.root, ['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=',
+      'origin', `+refs/heads/imperius/${run}-r:${ref}`])
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    extract(repo.root, ref, dir)
+  } catch (error) {
+    throw new UserError(`Could not download the result of ${run}: ${clean(error.stderr || error.message).trim()}`)
+  } finally {
+    try { git(repo.root, ['update-ref', '-d', ref]) } catch { /* the fetch never created it */ }
+  }
+  let result
+  try {
+    result = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))
+  } catch {
+    throw new UserError(`The result of ${run} has no readable result.json (${dir})`)
+  }
+  if (result?.version !== 1) throw new UserError(`The result of ${run} has an unsupported version (${dir})`)
+  if (result.run !== run) throw new UserError(`The result downloaded for ${run} belongs to another run (${dir})`)
+  if (!isResult(result)) throw new UserError(`The result of ${run} is malformed (${dir})`)
+  return { dir, result }
+}
+
+// Text from the cloud must not drive the terminal: no escape sequences, control characters
+// or bidirectional overrides. Only newlines and tabs survive.
+export function clean(text) {
+  return stripVTControlCharacters(String(text).replace(/\x1b\][\s\S]*?(\x07|\x1b\\)/g, ''))
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '')
+}
+
+export const oneLine = (text) => clean(text).replace(/\s+/g, ' ').trim()
+
+export function summarize(result, dir) {
+  const lines = []
+  for (const step of result.steps) {
+    lines.push(`${step.ok ? 'PASS' : 'FAIL'} ${oneLine(step.name)} (${Number(step.seconds)}s${step.timedOut ? ', timed out' : ''})`)
+    const tail = step.ok ? '' : clean(step.tail).trimEnd()
+    if (tail) lines.push(tail.replace(/^/gm, '    '))
+  }
+  if (result.error !== null) lines.push(`ERROR ${oneLine(result.error)}`)
+  for (const warning of result.warnings) lines.push(`WARNING ${oneLine(warning)}`)
+  lines.push(`Details: ${dir}`)
+  return lines.join('\n')
+}
+
+// 0 passed, 1 failed, 2 could not check. Anything inconsistent counts as not checked.
+export function exitCode(result) {
+  const { ok, error, steps } = result
+  if (error != null || !Array.isArray(steps) || steps.length === 0) return 2
+  if (!steps.every((step) => typeof step?.ok === 'boolean')) return 2
+  const passed = steps.every((step) => step.ok)
+  if (ok !== passed) return 2
+  return passed ? 0 : 1
+}
