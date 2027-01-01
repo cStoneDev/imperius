@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { run as runProgram, tool, UserError } from './exec.mjs'
+import { machineName } from './machine.mjs'
 import { acquire, home, readSessions, updateSessions } from './state.mjs'
 
 const RUN = /^[0-9a-z]{8}-[0-9a-z]{1,12}$/
@@ -13,7 +14,7 @@ const PATIENCE = 4
 const CREATE_ARGS = ['--model', 'sonnet', '--effort', 'low', '--cloud']
 const RUNNER_ONLY = 'You are only a test runner: do not edit files, do not commit, do not open or comment on pull requests and do not diagnose failures. If a command cannot start, paste the exact error and stop.'
 
-const urlOf = (id) => `https://claude.ai/code/${id}`
+const urlOf = (id) => (machineName(id) ? id : `https://claude.ai/code/${id}`)
 
 // Terminal control sequences: OSC (links, titles), CSI (colors, cursor) and two-character escapes.
 const ANSI = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-_])/g
@@ -62,11 +63,14 @@ const save = (key, repo, id) => updateSessions((all) => {
 })
 
 export function connect(repo, link) {
-  const id = parseSessionId(link)
-  if (!id) throw new UserError('That is not a cloud session link. Copy it from claude.ai/code: it contains session_ or cse_.')
+  const id = machineName(link) ? link : parseSessionId(link)
+  if (!id) throw new UserError('That is not a cloud session link. Copy it from claude.ai/code: it contains session_ or cse_. For a machine reached over SSH, use ssh:NAME.')
   save(linkedKey(repo), repo, id)
-  return id
+  return urlOf(id)
 }
+
+// The machine connected to this repository, which goes before any Claude session.
+export const connectedMachine = (repo) => machineName(readSessions()[linkedKey(repo)]?.id)
 
 // Sessions of this local session and the ones connected by hand, or every saved one with `all`.
 export function listSessions({ all = false, repo } = {}) {
@@ -142,7 +146,7 @@ export async function dispatch(repo, run, { createDir, signal, timeout = 120000,
         if (readSessions()[key]?.id !== id) continue
         signal?.throwIfAborted()
         sent = send(id, text)
-        if (sent) return { id, release }
+        if (sent) return { id, url: urlOf(id), release }
         updateSessions((all) => { if (all[key]?.id === id) delete all[key] })
       } finally {
         if (!sent) release()
@@ -162,7 +166,7 @@ export async function dispatch(repo, run, { createDir, signal, timeout = 120000,
       // Locked before it is saved, so nobody else can take it first.
       const release = await lock(id)
       save(own, repo, id)
-      return { id, release }
+      return { id, url: urlOf(id), release }
     } finally {
       releaseKey()
     }

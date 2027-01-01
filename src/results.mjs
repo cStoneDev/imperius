@@ -14,11 +14,11 @@ const QUERY_TIMEOUT = 60000
 // `suffixes` are the branches that end the wait: -s when the run starts, -r with its result.
 export async function waitFor(repo, run, { deadline, every = 15000, signal, suffixes = ['-r'] }) {
   const { cmd, prefix } = tool('git')
-  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', 'origin', ...suffixes.map((suffix) => `refs/heads/imperius/${run}${suffix}`)]
+  const args = [...prefix, '-C', repo.root, 'ls-remote', '--exit-code', repo.remote ?? 'origin', ...suffixes.map((suffix) => `refs/heads/imperius/${run}${suffix}`)]
   while (!signal?.aborted) {
     try {
       await promisify(execFile)(cmd, args, {
-        signal, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        signal, windowsHide: true, env: { ...process.env, ...repo.env, GIT_TERMINAL_PROMPT: '0' },
         timeout: Math.min(QUERY_TIMEOUT, Math.max(5000, deadline - Date.now())),
       })
       return true
@@ -69,7 +69,7 @@ export function download(repo, run) {
   try {
     // An empty --refmap keeps the fetch from creating a remote-tracking branch as well.
     git(repo.root, ['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=',
-      'origin', `+refs/heads/imperius/${run}-r:${ref}`])
+      repo.remote ?? 'origin', `+refs/heads/imperius/${run}-r:${ref}`], { env: { ...process.env, ...repo.env } })
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
     extract(repo.root, ref, dir)

@@ -6,11 +6,12 @@ import { borrowed, companions } from './companions.mjs'
 import { FILE, parseConfig, proposeConfig } from './config.mjs'
 import { doctor } from './doctor.mjs'
 import { UserError, git } from './exec.mjs'
+import { checkMachine, machineName, openMachine, startOnMachine } from './machine.mjs'
 import { publish, selectPulls } from './pulls.mjs'
 import { cleanWorktree, openRepo } from './repo.mjs'
 import { clean, download, exitCode, summarize, waitFor } from './results.mjs'
-import { connect, dispatch, forget, listSessions } from './session.mjs'
-import { cleanOld, deleteBranches, pushBranch, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
+import { connect, connectedMachine, dispatch, forget, listSessions } from './session.mjs'
+import { cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
 
 const HELP = `Usage: imperius <command> [options]
 
@@ -20,6 +21,7 @@ const HELP = `Usage: imperius <command> [options]
   ci                 run the tasks listed in "ci"
   prs [numbers]      check open pull requests merged into their base
   connect <link>     use a cloud session you created yourself
+  connect ssh:NAME   use a machine reached over SSH, such as a Codex cloud task
   close              list the cloud sessions to archive; --done forgets them
 
   --filter TEXT      passed to the tasks as IMPERIUS_FILTER
@@ -79,7 +81,7 @@ function expand(names, config) {
 }
 
 // Sends one commit, waits for its result and removes the temporary branches whatever happens.
-export async function runOnce({ repo, filter = null, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
+export async function runOnce({ repo, target = repo, filter = null, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
   const others = companions(repo, config, tasks, folders)
   for (const { name, hidden } of others) if (hidden.length) out(`WARNING Not included from ${name}, because git is set to ignore changes in them: ${hidden.join(', ')}`)
   const objects = borrowed(others)
@@ -88,20 +90,22 @@ export async function runOnce({ repo, filter = null, with: folders = [], signal,
   const branches = [`imperius/${run}`, `imperius/${run}-s`, `imperius/${run}-r`]
   let release
   try {
-    pushBranch(repo, withPlan(repo, commit, { ...plan, run }, { companions: others, objects }), run, objects)
-    const session = await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
+    if (target.machine && pr) pushPull(target, pr)
+    pushBranch(target, withPlan(repo, commit, { ...plan, run }, { companions: others, objects }), run, objects)
+    const session = target.machine ? await startOnMachine(target, run, { signal }) : await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
     release = session.release
-    out(`Running ${tasks.join(', ')} in https://claude.ai/code/${session.id}`)
+    out(`Running ${tasks.join(', ')} in ${session.url}`)
     const deadline = Date.now() + config.timeout * 60000 + MARGIN
-    const started = await waitFor(repo, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
+    const started = await waitFor(target, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
     signal?.throwIfAborted()
     if (!started) {
-      throw new UserError(`The cloud session has not started the run in time. Open https://claude.ai/code/${session.id} to see why.\nIf it is only slow, or your connection dropped, try again. Otherwise the usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done before trying again.`)
+      if (target.machine) throw new UserError(`The run has not started in time. To see why: ssh ${target.machine} cat .imperius/last.log`)
+      throw new UserError(`The cloud session has not started the run in time. Open ${session.url} to see why.\nIf it is only slow, or your connection dropped, try again. Otherwise the usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done before trying again.`)
     }
-    const arrived = await waitFor(repo, run, { deadline, every, signal })
+    const arrived = await waitFor(target, run, { deadline, every, signal })
     signal?.throwIfAborted()
-    if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See https://claude.ai/code/${session.id}`)
-    const { dir, result } = download(repo, run)
+    if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See ${session.url}`)
+    const { dir, result } = download(target, run)
     const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result, tasks)
     out(summarize(result, dir))
     out(`${VERDICT[code]} in ${result.minutes} min`)
@@ -109,9 +113,9 @@ export async function runOnce({ repo, filter = null, with: folders = [], signal,
   } finally {
     release?.()
     try {
-      deleteBranches(repo, branches)
+      deleteBranches(target, branches)
     } catch {
-      out(`WARNING Could not delete ${branches[0]} from GitHub. A later run will remove it.`)
+      out(`WARNING Could not delete ${branches[0]} from ${target.machine ?? 'GitHub'}. A later run will remove it.`)
     }
   }
 }
@@ -185,16 +189,20 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
     }
     const repo = openRepo(cwd)
     if (command === 'connect') {
-      if (rest.length !== 1) throw new UserError('Usage: imperius connect <link>')
-      out(`Connected https://claude.ai/code/${connect(repo, rest[0])} to ${repo.slug}`)
+      if (rest.length !== 1) throw new UserError('Usage: imperius connect <link>, or imperius connect ssh:NAME')
+      const name = machineName(rest[0])
+      if (name) checkMachine(name)
+      out(`Connected ${connect(repo, rest[0])} to ${repo.slug}`)
       return 0
     }
-    if (repo.isPublic && !values['allow-public']) {
+    const machine = connectedMachine(repo)
+    if (repo.isPublic && !machine && !values['allow-public']) {
       throw new UserError(`${repo.slug} is public. A run pushes a temporary branch, so anyone could see your uncommitted code and the logs. Nothing was sent. To accept that, add --allow-public.`)
     }
     if (command === 'prs' && values.with) throw new UserError('--with does not work with prs: pull requests are checked with the default branch of the other repositories.')
-    const context = { repo, filter: values.filter, with: values.with, signal, out, every, startWithin }
-    try { cleanOld(repo) } catch { /* only housekeeping: a later run will do it */ }
+    const target = machine ? openMachine(repo, machine) : repo
+    const context = { repo, target, filter: values.filter, with: values.with, signal, out, every, startWithin }
+    try { cleanOld(target) } catch { /* only housekeeping: a later run will do it */ }
     return command === 'prs'
       ? await runPulls(context, rest.map((n) => n.replace(/^#/, '')), values.dependabot)
       : await runTasks(context, [command, ...rest])
