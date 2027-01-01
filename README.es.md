@@ -46,7 +46,7 @@ codex plugin add imperius@imperius
 npx skills add cStoneDev/imperius -g -a opencode
 ```
 
-Las pruebas se ejecutan por defecto en la nube de Claude Code. **Con un plan de pago de ChatGPT pueden ejecutarse en tu máquina de Codex Cloud**: [conéctala por SSH](docs/reference.es.md#codex-cloud-o-cualquier-máquina-por-ssh). Es compatibilidad experimental: aún no se ha probado dentro de esos dos agentes ni en una máquina de Codex.
+Las pruebas se ejecutan por defecto en la nube de Claude Code. **Con un plan de pago de ChatGPT pueden ejecutarse en la nube de OpenAI**: [conecta una tarea de Codex Cloud](docs/reference.es.md#codex-cloud). Es compatibilidad experimental: aún no se ha probado dentro de esos dos agentes ni con una cuenta real de Codex.
 </details>
 
 <details>

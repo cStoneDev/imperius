@@ -18,8 +18,8 @@ const RETRIES = 3
 // The ssh of Git for Windows does not see the keys kept by the Windows agent, and this one does.
 const WINDOWS_SSH = `${process.env.SystemRoot?.replaceAll('\\', '/')}/System32/OpenSSH/ssh.exe`
 
-// Test seam: IMPERIUS_CLAUDE_CMD, IMPERIUS_GH_CMD and IMPERIUS_SSH_CMD hold a JSON array that replaces the program.
-// On Windows `claude` may be a .cmd file, which only a shell can start. Arguments that go through
+// Test seam: IMPERIUS_CLAUDE_CMD, IMPERIUS_GH_CMD, IMPERIUS_SSH_CMD and IMPERIUS_CODEX_CMD hold a JSON array that replaces the program.
+// On Windows `claude` and `codex` may be .cmd files, which only a shell can start. Arguments that go through
 // that shell must be constants or validated identifiers; free text travels on stdin.
 export function tool(name) {
   const custom = process.env[`IMPERIUS_${name.toUpperCase()}_CMD`]
@@ -28,7 +28,7 @@ export function tool(name) {
     return { cmd, prefix, shell: false }
   }
   if (name === 'ssh' && process.platform === 'win32' && existsSync(WINDOWS_SSH)) return { cmd: WINDOWS_SSH, prefix: [], shell: false }
-  return { cmd: name, prefix: [], shell: name === 'claude' && process.platform === 'win32' }
+  return { cmd: name, prefix: [], shell: ['claude', 'codex'].includes(name) && process.platform === 'win32' }
 }
 
 // Runs a program and returns its trimmed stdout. Only git and gh are retried, and only when the

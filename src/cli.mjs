@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { checkCodex, startOnCodex, threadOf } from './codex.mjs'
 import { borrowed, companions } from './companions.mjs'
 import { FILE, parseConfig, proposeConfig } from './config.mjs'
 import { doctor } from './doctor.mjs'
@@ -10,7 +11,7 @@ import { checkMachine, machineName, openMachine, startOnMachine } from './machin
 import { publish, selectPulls } from './pulls.mjs'
 import { cleanWorktree, openRepo } from './repo.mjs'
 import { clean, download, exitCode, summarize, waitFor } from './results.mjs'
-import { connect, connectedMachine, dispatch, forget, listSessions } from './session.mjs'
+import { codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
 import { cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
 
 const HELP = `Usage: imperius <command> [options]
@@ -21,6 +22,7 @@ const HELP = `Usage: imperius <command> [options]
   ci                 run the tasks listed in "ci"
   prs [numbers]      check open pull requests merged into their base
   connect <link>     use a cloud session you created yourself
+  connect codex:ID   use a Codex Cloud task you created on the web
   connect ssh:NAME   use a machine reached over SSH, such as a Codex cloud task
   close              list the cloud sessions to archive; --done forgets them
 
@@ -92,7 +94,10 @@ export async function runOnce({ repo, target = repo, filter = null, with: folder
   try {
     if (target.machine && pr) pushPull(target, pr)
     pushBranch(target, withPlan(repo, commit, { ...plan, run }, { companions: others, objects }), run, objects)
-    const session = target.machine ? await startOnMachine(target, run, { signal }) : await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
+    const thread = connectedThread(repo)
+    const session = target.machine ? await startOnMachine(target, run, { signal })
+      : thread ? await startOnCodex(thread, codexOrder(repo, run), { signal })
+      : await dispatch(repo, run, { createDir: () => cleanWorktree(repo), signal })
     release = session.release
     out(`Running ${tasks.join(', ')} in ${session.url}`)
     const deadline = Date.now() + config.timeout * 60000 + MARGIN
@@ -100,6 +105,7 @@ export async function runOnce({ repo, target = repo, filter = null, with: folder
     signal?.throwIfAborted()
     if (!started) {
       if (target.machine) throw new UserError(`The run has not started in time. To see why: ssh ${target.machine} cat .imperius/last.log`)
+      if (thread) throw new UserError(`The Codex task has not started the run in time. Open it in Codex to see why. The usual reasons:\n- it was created from the command line, and those cannot write: create it on the web\n- its environment cannot reach github.com, or cannot push to ${repo.slug}\n- it has no Node.js 22`)
       throw new UserError(`The cloud session has not started the run in time. Open ${session.url} to see why.\nIf it is only slow, or your connection dropped, try again. Otherwise the usual reason is that Claude cannot read or push to ${repo.slug}: install the Claude GitHub App on it (https://github.com/apps/claude) or run /web-setup in Claude Code. Then run imperius close --done before trying again.`)
     }
     const arrived = await waitFor(target, run, { deadline, every, signal })
@@ -189,9 +195,10 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
     }
     const repo = openRepo(cwd)
     if (command === 'connect') {
-      if (rest.length !== 1) throw new UserError('Usage: imperius connect <link>, or imperius connect ssh:NAME')
+      if (rest.length !== 1) throw new UserError('Usage: imperius connect <link>, codex:ID or ssh:NAME')
       const name = machineName(rest[0])
       if (name) checkMachine(name)
+      if (threadOf(rest[0])) checkCodex()
       out(`Connected ${connect(repo, rest[0])} to ${repo.slug}`)
       return 0
     }

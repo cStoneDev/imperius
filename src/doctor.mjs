@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { checkCodex } from './codex.mjs'
 import { FILE, parseConfig } from './config.mjs'
 import { run } from './exec.mjs'
 import { checkMachine } from './machine.mjs'
 import { openRepo } from './repo.mjs'
-import { connectedMachine } from './session.mjs'
+import { connectedMachine, connectedThread } from './session.mjs'
 
 const firstLine = (text) => String(text).trim().split('\n')[0]
 
@@ -28,9 +29,16 @@ export function doctor(cwd, out) {
   })
   check('git', 'Install git.', () => run('git', ['--version']))
   let machine = null
-  try { machine = connectedMachine(openRepo(cwd)) } catch { /* said below */ }
+  let thread = null
+  try {
+    const repo = openRepo(cwd)
+    machine = connectedMachine(repo)
+    thread = connectedThread(repo)
+  } catch { /* said below */ }
   if (machine) {
     check(`ssh:${machine}`, 'Git and Node.js 22 are needed there.', () => checkMachine(machine))
+  } else if (thread) {
+    check('Codex', 'Install the Codex command line and run `codex login` with your ChatGPT account.', checkCodex)
   } else {
     check('Claude Code', 'Install Claude Code and sign in with your claude.ai account.', () => firstLine(run('claude', ['--version'])))
     check('Claude account', 'Run `claude` and sign in with your claude.ai account: cloud sessions do not work with an API key.', () => {

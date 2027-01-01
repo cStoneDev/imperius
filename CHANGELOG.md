@@ -4,6 +4,12 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+
+- **Experimental:** `imperius connect codex:ID` runs in a Codex Cloud task of a paid ChatGPT plan, with the Codex command line and without the desktop app. It is tested with a simulated Codex, **not yet with a real account**: if you try it, [tell us how it went](https://github.com/cStoneDev/imperius/issues).
+
 ## [0.3.0] - 2027-01-01
 
 ### Added
@@ -43,7 +49,8 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/cStoneDev/imperius/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cStoneDev/imperius/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cStoneDev/imperius/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cStoneDev/imperius/releases/tag/v0.1.0
