@@ -87,9 +87,17 @@ PASSED in 0.3 min
 
 ## Hecho para Claude
 
-- **Ya lo sabe.** Claude conoce las tareas de tu proyecto al empezar la sesión.
-- **Solo lee lo que ha fallado.** Una ejecución real de navegador escribió 1600 líneas. Claude recibió 50: las pruebas fallidas y sus causas.
-- **No espera a ciegas.** Cada tarea se anuncia al acabar. `--fail-fast` trae el primer fallo, `--parallel` ejecuta a la vez e `imperius stop` detiene también la nube.
+- **No puede olvidarse de comprobar.** Activa `"gate"` y Claude tendrá que detenerse antes de decir «hecho» sobre código que nadie ha comprobado.
+- **Pruebas largas, varias máquinas.** Con `"shards": 3`, una suite real de navegador pasó de 12 minutos de trabajo a un resultado en 4 y medio.
+- **Nada se ejecuta dos veces.** ¿Estos mismos archivos ya pasaron? La respuesta es inmediata y no gasta nada.
+- **Solo lee lo que ha fallado.** Una ejecución real escribió 1600 líneas. Claude recibió 50: las pruebas fallidas y sus causas.
+- **Las pruebas inestables tienen nombre.** Con `"retries"` pasan, pero nunca en silencio.
+
+```bash
+imperius ci --changed      # solo lo que afectan tus cambios
+imperius retry             # solo lo que falló
+imperius log e2e "login"   # busca en el último registro, sin ejecutar nada
+```
 
 ## Confía
 

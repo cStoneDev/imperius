@@ -87,9 +87,17 @@ PASSED in 0.3 min
 
 ## Made for Claude
 
-- **It already knows.** Claude learns your project's tasks when the session starts.
-- **It reads only what failed.** A real browser run wrote 1,600 lines. Claude got 50: the failed tests and their causes.
-- **It does not wait in the dark.** Each task is reported as it ends. `--fail-fast` brings the first failure, `--parallel` runs side by side and `imperius stop` stops the cloud too.
+- **It cannot forget to check.** Turn on `"gate"`, and Claude is stopped before it says "done" on code that nobody has checked.
+- **Long suites, several machines.** With `"shards": 3`, a real browser suite went from 12 minutes of work to a verdict in 4 and a half.
+- **Nothing runs twice.** Did these exact files already pass? The answer is instant and spends nothing.
+- **It reads only what failed.** A real run wrote 1,600 lines. Claude got 50: the failed tests and their causes.
+- **Flaky tests have a name.** With `"retries"`, they pass, but never in silence.
+
+```bash
+imperius ci --changed      # only what your changes affect
+imperius retry             # only what failed
+imperius log e2e "login"   # search the last log, without running anything
+```
 
 ## Trust
 

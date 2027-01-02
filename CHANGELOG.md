@@ -4,6 +4,8 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
 ### Added
 
 - **Long tasks are split between machines.** With `"shards": 3`, a task runs on up to three cloud sessions at once and gives one verdict.
@@ -85,7 +87,8 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/cStoneDev/imperius/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/cStoneDev/imperius/compare/v0.4.0...v0.9.0
 [0.4.0]: https://github.com/cStoneDev/imperius/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cStoneDev/imperius/compare/v0.2.0...v0.3.0
