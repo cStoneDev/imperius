@@ -12,7 +12,7 @@ import { ago, findPass, keyOf, listResults, saveResult, usualMinutes } from './h
 import { split, stateOf } from './jobs.mjs'
 import { publish, selectPulls } from './pulls.mjs'
 import { cleanWorktree, openRepo } from './repo.mjs'
-import { clean, download, exitCode, grepLog, readProgress, showLog, summarize, waitFor } from './results.mjs'
+import { clean, collect, exitCode, grepLog, readProgress, showLog, summarize, waitFor } from './results.mjs'
 import { forgetRun, listRuns, saveRun } from './runs.mjs'
 import { caller, canSplit, codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
 import { affected, cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
@@ -160,7 +160,7 @@ async function runOnce({ repo, target = repo, filter = null, failFast = false, p
     signal?.throwIfAborted()
     if (!arrived && Date.now() < deadline) throw new UserError('The run was stopped: its temporary branches are gone.')
     if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See ${session.url}`)
-    const { dir, result } = download(target, run)
+    const { dir, result } = await collect(target, run, { every, signal })
     const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result, tasks)
     out(summarize(result, dir))
     out(`${VERDICT[code]} in ${result.minutes} min`)

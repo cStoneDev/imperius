@@ -16,6 +16,10 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 - `Running` says how long the same tasks usually take.
 - `imperius init` recognizes uv, Poetry, Maven, Gradle, Composer and Bundler, and proposes Playwright tests in two shards.
 
+### Fixed
+
+- A finished result is no longer lost if the connection drops while it is downloaded. It keeps trying for ten minutes.
+
 ### Changed
 
 - **Breaking:** `retry` and `log` are now commands. A task with one of those names needs another one.

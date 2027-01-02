@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify, stripVTControlCharacters } from 'node:util'
 import { digest } from './digest.mjs'
-import { UserError, git, tool } from './exec.mjs'
+import { UserError, git, isNetwork, tool } from './exec.mjs'
 import { home } from './state.mjs'
 
 const RUN = /^[0-9a-z]{8}-[0-9a-z]+$/
@@ -99,7 +99,7 @@ export function download(repo, run) {
     mkdirSync(dir, { recursive: true })
     extract(repo.root, ref, dir)
   } catch (error) {
-    throw new UserError(`Could not download the result of ${run}: ${clean(error.stderr || error.message).trim()}`)
+    throw Object.assign(new UserError(`Could not download the result of ${run}: ${clean(error.stderr || error.message).trim()}`), { network: isNetwork(error) })
   } finally {
     try { git(repo.root, ['update-ref', '-d', ref]) } catch { /* the fetch never created it */ }
   }
@@ -113,6 +113,16 @@ export function download(repo, run) {
   if (result.run !== run) throw new UserError(`The result downloaded for ${run} belongs to another run (${dir})`)
   if (!isResult(result)) throw new UserError(`The result of ${run} is malformed (${dir})`)
   return { dir, result }
+}
+
+// A finished run is not thrown away because the connection drops when its result is downloaded.
+export async function collect(repo, run, { patience = 10 * 60000, every = 15000, signal, get = download } = {}) {
+  for (const end = Date.now() + patience; ;) {
+    try { return get(repo, run) } catch (error) {
+      if (!error.network || signal?.aborted || Date.now() > end) throw error
+    }
+    await sleep(every, null, { signal }).catch(() => {})
+  }
 }
 
 // Text from the cloud must not drive the terminal: no escape sequences, control characters
