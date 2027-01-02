@@ -48,7 +48,8 @@ function isResult(r) {
   return isObject(r) && typeof r.ok === 'boolean' && (r.error === null || typeof r.error === 'string')
     && typeof r.minutes === 'number' && (r.pr === null || isObject(r.pr))
     && Array.isArray(r.steps) && r.steps.every((s) => isObject(s) && typeof s.name === 'string' && typeof s.ok === 'boolean'
-      && typeof s.seconds === 'number' && typeof s.timedOut === 'boolean' && typeof s.tail === 'string')
+      && typeof s.seconds === 'number' && typeof s.timedOut === 'boolean' && typeof s.tail === 'string'
+      && (s.attempts === undefined || Number.isInteger(s.attempts)))
     && Array.isArray(r.warnings) && r.warnings.every((w) => typeof w === 'string')
 }
 
@@ -125,19 +126,53 @@ export function clean(text) {
 export const oneLine = (text) => clean(text).replace(/\s+/g, ' ').trim()
 
 // The log comes from the cloud: its name is only used if it is a plain one.
-function failure({ name, tail }, dir) {
-  let log = tail
-  if (/^[a-z][a-z0-9-]*(?:_[a-z][a-z0-9-]*)?$/.test(name.replace(':', '_'))) {
-    try { log = readFileSync(join(dir, 'logs', `${name.replace(':', '_')}.log`), 'utf8') } catch { /* it could not be uploaded */ }
+export function readLog(dir, name, attempt) {
+  const file = name.replace(':', '_')
+  if (!/^[a-z][a-z0-9-]*(?:_[a-z][a-z0-9-]*)?$/.test(file)) return null
+  try { return clean(readFileSync(join(dir, 'logs', `${file}${attempt ? `.attempt-${attempt}` : ''}.log`), 'utf8')) } catch { return null }
+}
+
+// What failed in a task, or in the first attempt of one that passed later.
+function failure({ name, ok, tail }, dir) {
+  const log = readLog(dir, name, ok ? 1 : 0) ?? (ok ? '' : tail)
+  return (digest(clean(log)).join('\n') || (ok ? '' : clean(tail))).trimEnd()
+}
+
+const LINES = 40
+const MATCHES = 20
+const AROUND = 2
+
+// What matters of a saved log: what failed, or how it ended.
+export function showLog(dir, name, state) {
+  const log = readLog(dir, name, state === 'flaky' ? 1 : 0)
+  if (log === null) return 'There is no log.'
+  return (state !== 'pass' && digest(log).join('\n')) || log.trimEnd().split('\n').slice(-LINES).join('\n')
+}
+
+// The lines with `text`, in any case, each with the ones around it.
+export function grepLog(dir, name, text) {
+  const log = readLog(dir, name)
+  if (log === null) return 'There is no log.'
+  const lines = log.trimEnd().split('\n')
+  const found = lines.flatMap((line, i) => (line.toLowerCase().includes(text.toLowerCase()) ? [i] : []))
+  if (!found.length) return `No line has "${clean(text)}".`
+  const shown = new Set(found.slice(0, MATCHES).flatMap((i) => Array.from({ length: 2 * AROUND + 1 }, (_, k) => i - AROUND + k)))
+  const output = []
+  let last = -1
+  for (const i of [...shown].filter((n) => n >= 0 && n < lines.length).sort((a, b) => a - b)) {
+    if (output.length && i > last + 1) output.push('...')
+    output.push(`${i + 1}${found.includes(i) ? ':' : '-'} ${lines[i].slice(0, 400)}`)
+    last = i
   }
-  return (digest(clean(log)).join('\n') || clean(tail)).trimEnd()
+  if (found.length > MATCHES) output.push(`... and ${found.length - MATCHES} more lines with that text`)
+  return output.join('\n')
 }
 
 export function summarize(result, dir) {
   const lines = []
   for (const step of result.steps) {
-    lines.push(`${step.ok ? 'PASS' : 'FAIL'} ${oneLine(step.name)} (${Number(step.seconds)}s${step.timedOut ? ', timed out' : ''})`)
-    const tail = step.ok ? '' : failure(step, dir)
+    lines.push(`${step.ok ? 'PASS' : 'FAIL'} ${oneLine(step.name)} (${Number(step.seconds)}s${step.timedOut ? ', timed out' : ''})${step.attempts > 1 ? (step.ok ? ` FLAKY: failed and then passed on attempt ${step.attempts}` : ` after ${step.attempts} attempts`) : ''}`)
+    const tail = step.ok && !(step.attempts > 1) ? '' : failure(step, dir)
     if (tail) lines.push(tail.replace(/^/gm, '    '))
   }
   if (result.error !== null) lines.push(`ERROR ${oneLine(result.error)}`)

@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { MAX_SHARDS } from './config.mjs'
 import { run as runProgram, tool, UserError } from './exec.mjs'
 import { threadOf } from './codex.mjs'
 import { machineName } from './machine.mjs'
@@ -128,13 +129,13 @@ Then connect it from your repository:
   imperius connect <link>`)
 }
 
-// How many sessions a conversation may use at once with --parallel. Each one spends plan usage.
-const PARALLEL = 3
+// A session connected by hand means that they cannot be created here, so there is only one.
+export const canSplit = (repo) => { const all = readSessions(); return !all[linkedKey(repo)] || !!all[localKey(repo)] }
 
 // The first session that nobody is using, or one that is still to be created. If all are busy, the first.
 function freeKey(own, linked) {
   const sessions = readSessions()
-  const keys = Array.from({ length: PARALLEL }, (_, i) => (i ? `${own}#${i + 1}` : own))
+  const keys = Array.from({ length: MAX_SHARDS }, (_, i) => (i ? `${own}#${i + 1}` : own))
   return keys.find((key) => isFree((sessions[key] ?? (key === own ? sessions[linked] : null))?.id ?? key)) ?? own
 }
 

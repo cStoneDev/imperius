@@ -75,6 +75,8 @@ The first run creates a cloud session. Claude Code may ask whether you trust a f
 | `imperius doctor` | Checks Node.js, git, Claude Code, the GitHub CLI, the repository and `imperius.json`. |
 | `imperius <task...>` | Runs one or more tasks, for example `imperius test build`. |
 | `imperius ci` | Runs the tasks listed in `ci`. `imperius ci e2e` adds another. |
+| `imperius retry` | Runs again the tasks that did not pass last time, with the same filter. |
+| `imperius log [task] [TEXT]` | Reads the last result again without running anything. With a text, shows the lines of that log that contain it. `--all` lists the last runs. |
 | `imperius prs [numbers]` | Checks [pull requests](#pull-requests). |
 | `imperius connect <link>` | Uses a [cloud session you created](#connect-the-manual-way). |
 | `imperius status` | Shows what this computer is running for this repository, and how each task went. |
@@ -84,12 +86,14 @@ The first run creates a cloud session. Claude Code may ask whether you trust a f
 | Option | What it does |
 |---|---|
 | `--filter TEXT` | Reaches your tasks as the variable `IMPERIUS_FILTER`. Your commands decide how to use it. |
+| `--changed` | Runs only the tasks whose [`paths`](#task-options) differ from the default branch. |
+| `--force` | Runs also what [already passed](#what-already-passed) on these same files. |
 | `--fail-fast` | Stops at the first task that fails, so you know sooner. The output names the tasks that did not run. |
 | `--parallel` | Does not wait for another run: it uses one more cloud session, up to three. Each one spends plan usage. It has no effect with `connect codex:` or `connect ssh:`. |
 | `--with NAME=DIR` | Uses the files of a folder for [another repository](#several-repositories). It can be repeated. |
 | `--allow-public` | Allows a run on a public repository. Read [Privacy](#privacy) first. |
 | `--dependabot` | With `prs`, includes Dependabot pull requests. |
-| `--all` | With `close`, lists the sessions of every repository. |
+| `--all` | With `close`, lists the sessions of every repository. With `log`, lists the last runs. |
 | `--done` | With `close`, forgets the listed sessions. |
 | `--help`, `--version` | Show the help or the version. |
 
@@ -113,7 +117,13 @@ It lives in the root of the repository and is committed to git.
   "tasks": {
     "test": "npm test",
     "build": "npm run build",
-    "e2e": { "run": "npx playwright test", "timeout": 30 }
+    "e2e": {
+      "run": "npx playwright test --shard=$IMPERIUS_SHARD/$IMPERIUS_SHARDS",
+      "timeout": 30,
+      "shards": 3,
+      "retries": 1,
+      "paths": ["web/**", "package-lock.json"]
+    }
   },
   "ci": ["test", "build"],
   "artifacts": ["test-results/**/*.png"],
@@ -124,7 +134,7 @@ It lives in the root of the repository and is committed to git.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `tasks` | Required | Names and commands. A task is a command, or `{ "run", "timeout" }` with the limit in minutes: 20 by default. Names use lowercase letters, digits and dashes. |
+| `tasks` | Required | Names and commands. A task is a command, or an object with `run` and other [options](#task-options). Names use lowercase letters, digits and dashes. |
 | `ci` | Every task | Tasks that `imperius ci` and `imperius prs` run. |
 | `install` | None | Command that runs before the tasks. If it fails, no task runs. It is skipped while your lockfiles and manifests do not change, so put database migrations in a task. |
 | `services` | None | `postgres`, `redis` or both. Your commands receive `DATABASE_URL` and `REDIS_URL`. |
@@ -132,17 +142,42 @@ It lives in the root of the repository and is committed to git.
 | `artifacts` | None | Patterns of files to bring back. Only files written by the tasks of that run are collected. |
 | `timeout` | `60` | Limit for the whole run, in minutes. |
 | `statusContext` | `"imperius"` | Name of the commit status on pull requests. `prs` reads it from the default branch. |
+| `gate` | `false` | With `true`, [Claude does not finish](#the-gate) with changes that were not checked. |
 | `repos` | None | [Other repositories](#several-repositories) that some tasks need. |
 
 - Time limits go from 1 to 110 minutes. A task that reaches its own limit fails. A run that reaches the total limit ends with `2`.
 - Commands run with `bash` in the root of the repository, on Linux, whatever your system is. `CI=true` is set.
 - Tasks run in order, and a failure does not stop the next ones.
 - An unknown key or a wrong value is an error before anything is sent.
-- These names are reserved: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `help`, `version`, `install` and `merge`.
+- These names are reserved: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `retry`, `log`, `help`, `version`, `install` and `merge`.
 - The installation is reused in the same cloud machine while the install command, `env`, the Node.js version, the lockfiles and the manifests such as `package.json` do not change. Without a lockfile it always runs.
 - Artifacts over 50 MB each, or 200 MB in total, are left out with a warning.
 
 Other services can be started inside a task, for example with Docker. The [Claude Code documentation](https://code.claude.com/docs/en/cloud-environments#installed-tools) lists what the cloud machine includes.
+
+### Task options
+
+| Key | Default | Meaning |
+|---|---|---|
+| `run` | Required | The command. |
+| `timeout` | `20` | Limit in minutes. |
+| `shards` | `1` | Splits the task between up to three cloud machines. Your command receives `IMPERIUS_SHARD` (1, 2, 3) and `IMPERIUS_SHARDS` (the total), which are both 1 when it is not split. |
+| `retries` | `0` | Further attempts if it fails, up to 3. If one passes, the task passes and is reported as `FLAKY`, with what failed the first time. A task that runs out of time is not tried again. |
+| `paths` | None | Patterns of the files this task checks, for `--changed`. Without it, the task always runs. A change in `imperius.json` runs every task. |
+| `reuse` | `true` | With `false`, the task runs even if it already passed on the same files. Use it if it depends on something outside the repository. |
+| `repos` | None | [Other repositories](#several-repositories) it needs. |
+
+The first machine runs every task, with the first part of the split ones. The others only install and run their part, so a split task cannot use what another task built. Each machine is one cloud session and spends plan usage. With `connect` there is only one machine, and nothing is split.
+
+### What already passed
+
+If a task passed in the last 24 hours on exactly the same files, with the same filter, Imperius says so and does not run it again. Committing does not matter, because it does not change the files. Flaky passes and pull requests are never reused. The record is on your computer, and only holds what was run from it.
+
+### The gate
+
+With `"gate": true`, when Claude is about to finish and the files have changed since the session started, the plugin compares them with the record. If the tasks of `ci` have not run on them as they are now, Claude is asked to run them or to tell you that the changes are not checked.
+
+It runs nothing by itself, speaks once for each state of the files and does not count what was already changed when the session started. It only works in Claude Code.
 
 ## Several repositories
 
@@ -252,7 +287,7 @@ imperius ci
 
 The verdict comes from the exit codes of your commands, not from what the model says.
 
-Each local Claude Code session uses its own cloud session per repository. A normal terminal uses one per repository. Runs that share a session take turns, unless you use `--parallel`.
+Each local Claude Code session uses its own cloud session per repository. A normal terminal uses one per repository. Runs that share a session take turns, unless you use `--parallel` or split a task.
 
 Cloud sessions can only be archived on the web. `imperius close` lists the links. After archiving them, run `imperius close --done`.
 
@@ -337,6 +372,10 @@ Each claim names the automated test behind it.
 | **Unchecked never means passed** | A lost, incomplete or contradictory result has its own exit code, `2`, and publishes no status. | [exitCode](../test/results.test.mjs), [publish says nothing when it could not check](../test/pulls.test.mjs) |
 | **Files that look private stop the run** | If a new or changed file is named like a secret, nothing is sent. | [refuses private files that are untracked](../test/snapshot.test.mjs), [refuses private files committed locally but never pushed](../test/snapshot.test.mjs) |
 | **You read what failed, not the whole log** | The lines about what passed are left out. | [a log is reduced to what failed](../test/digest.test.mjs), [the usual tools are recognized](../test/digest.test.mjs) |
+| **A long task is split between machines** | One verdict. If a part could not be checked, neither could the task. | [a task with shards runs on several machines and gives one verdict](../test/cli.test.mjs), [a part that is not checked leaves the whole task unchecked](../test/cli.test.mjs) |
+| **Claude does not forget to check** | With `gate`, it is reminded before it finishes. | [with "gate", Claude does not finish with changes that were not checked](../test/gate.test.mjs) |
+| **Nothing is checked twice** | The same files, the same task and the same filter. | [what already passed on the same files is not run again](../test/cli.test.mjs), [a task is run again on the same files if it failed, was flaky or must not be reused](../test/cli.test.mjs) |
+| **Flaky tests are not hidden** | They pass, with a notice and both logs. | [a failed task gets another attempt, and both logs are kept](../test/runner.test.mjs) |
 | **You know how it goes before it ends** | Each task is reported as it finishes. | [progress is shown as each task ends, status repeats it and stop ends the run](../test/cli.test.mjs) |
 | **Cancelling stops the cloud too** | The task in progress is killed. | [a task is stopped soon after the run is cancelled](../test/runner.test.mjs) |
 | **Each run starts with an empty database** | If you ask for PostgreSQL or Redis, they are ready before your tasks start. | [postgres gives an empty database per run](../test/runner.test.mjs), [redis is empty per run](../test/runner.test.mjs) |

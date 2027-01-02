@@ -75,28 +75,44 @@ function hiddenEdits(repo, indexed) {
   return [...flagged].filter(([, sha], i) => sha !== hashes[i]).map(([path]) => path)
 }
 
+function treeIn(repo, indexed, index) {
+  const real = git(repo.root, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
+  if (existsSync(real)) {
+    // Starting from the user's index keeps sparse checkouts and staged ignored files. Its time
+    // is kept too: git compares it with file times to notice edits made in the same instant.
+    const { atime, mtime } = statSync(real)
+    copyFileSync(real, index)
+    utimesSync(index, atime, mtime)
+  }
+  indexed(['add', '-A', '--', ':/'])
+  return indexed(['write-tree'])
+}
+
+// Identifies the files as they are on disk now, without asking GitHub anything.
+export const treeOf = (repo) => withIndex(repo, (indexed, index) => treeIn(repo, indexed, index))
+
+// Which of these tasks check something that differs from the default branch. Those without "paths" always do.
+export function affected(repo, tree, base, tasks, config) {
+  let from = base
+  try { from = git(repo.root, ['merge-base', 'HEAD', `refs/remotes/origin/${repo.defaultBranch}`]) } catch { /* never fetched: the last pushed commit */ }
+  const differ = (paths) => git(repo.root, ['diff-tree', '-r', '--name-only', from, tree, '--', ...paths]) !== ''
+  if (differ([':(top)imperius.json'])) return tasks
+  return tasks.filter((name) => !config.tasks[name].paths || differ(config.tasks[name].paths.map((path) => `:(top,glob)${path}`)))
+}
+
 // A commit holding the files as they are on disk now, on top of the last pushed commit. Local
 // commits travel only as content, and HEAD, the index and the files stay as they were.
 export function snapshot(repo) {
   const base = pushedBase(repo)
   return withIndex(repo, (indexed, index) => {
-    const real = git(repo.root, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-    if (existsSync(real)) {
-      // Starting from the user's index keeps sparse checkouts and staged ignored files. Its time
-      // is kept too: git compares it with file times to notice edits made in the same instant.
-      const { atime, mtime } = statSync(real)
-      copyFileSync(real, index)
-      utimesSync(index, atime, mtime)
-    }
-    indexed(['add', '-A', '--', ':/'])
-    const tree = indexed(['write-tree'])
+    const tree = treeIn(repo, indexed, index)
     const secrets = indexed(['diff-tree', '-r', '--no-renames', '--name-only', '--diff-filter=d', '-z', base, tree])
       .split('\0').filter((file) => PRIVATE.test(file))
     if (secrets.length) {
       throw new UserError(`Nothing was sent: these files look private. Remove them or add them to .gitignore (and drop them from any local commit):\n${secrets.join('\n')}`)
     }
     rejectUnsupported(repo, tree)
-    return { commit: indexed(['commit-tree', tree, '-p', base, '-m', 'imperius snapshot [skip ci]']), base, hidden: hiddenEdits(repo, indexed) }
+    return { commit: indexed(['commit-tree', tree, '-p', base, '-m', 'imperius snapshot [skip ci]']), tree, base, hidden: hiddenEdits(repo, indexed) }
   })
 }
 

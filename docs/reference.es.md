@@ -75,6 +75,8 @@ La primera ejecución crea una sesión en la nube. Claude Code puede preguntar s
 | `imperius doctor` | Revisa Node.js, git, Claude Code, la CLI de GitHub, el repositorio e `imperius.json`. |
 | `imperius <tarea...>` | Ejecuta una o varias tareas, por ejemplo `imperius test build`. |
 | `imperius ci` | Ejecuta las tareas de `ci`. `imperius ci e2e` añade otra. |
+| `imperius retry` | Repite las tareas que no pasaron la última vez, con el mismo filtro. |
+| `imperius log [tarea] [TEXTO]` | Vuelve a leer el último resultado sin ejecutar nada. Con un texto, muestra las líneas de ese registro que lo contienen. `--all` muestra las últimas ejecuciones. |
 | `imperius prs [números]` | Comprueba [pull requests](#pull-requests). |
 | `imperius connect <enlace>` | Usa una [sesión en la nube creada por ti](#connect-la-vía-manual). |
 | `imperius status` | Muestra lo que este equipo está ejecutando para este repositorio y cómo ha ido cada tarea. |
@@ -85,11 +87,13 @@ La primera ejecución crea una sesión en la nube. Claude Code puede preguntar s
 |---|---|
 | `--filter TEXTO` | Llega a tus tareas en la variable `IMPERIUS_FILTER`. Tus comandos deciden cómo usarla. |
 | `--with NOMBRE=CARPETA` | Usa los archivos de una carpeta para [otro repositorio](#varios-repositorios). Se puede repetir. |
+| `--changed` | Ejecuta solo las tareas cuyos [`paths`](#opciones-de-una-tarea) son distintos de los de la rama predeterminada. |
+| `--force` | Ejecuta también lo que [ya pasó](#lo-que-ya-pasó) con estos mismos archivos. |
 | `--fail-fast` | Se detiene en la primera tarea que falle, para que lo sepas antes. La salida nombra las que no se han ejecutado. |
 | `--parallel` | No espera a otra ejecución: usa una sesión más en la nube, hasta tres. Cada una gasta uso de tu plan. No tiene efecto con `connect codex:` ni `connect ssh:`. |
 | `--allow-public` | Permite una ejecución en un repositorio público. Lee antes [Privacidad](#privacidad). |
 | `--dependabot` | Con `prs`, incluye las pull requests de Dependabot. |
-| `--all` | Con `close`, muestra las sesiones de todos los repositorios. |
+| `--all` | Con `close`, muestra las sesiones de todos los repositorios. Con `log`, las últimas ejecuciones. |
 | `--done` | Con `close`, olvida las sesiones mostradas. |
 | `--help`, `--version` | Muestran la ayuda o la versión. |
 
@@ -113,7 +117,13 @@ Está en la raíz del repositorio y se guarda en git.
   "tasks": {
     "test": "npm test",
     "build": "npm run build",
-    "e2e": { "run": "npx playwright test", "timeout": 30 }
+    "e2e": {
+      "run": "npx playwright test --shard=$IMPERIUS_SHARD/$IMPERIUS_SHARDS",
+      "timeout": 30,
+      "shards": 3,
+      "retries": 1,
+      "paths": ["web/**", "package-lock.json"]
+    }
   },
   "ci": ["test", "build"],
   "artifacts": ["test-results/**/*.png"],
@@ -124,7 +134,7 @@ Está en la raíz del repositorio y se guarda en git.
 
 | Clave | Por defecto | Significado |
 |---|---|---|
-| `tasks` | Obligatoria | Nombres y comandos. Una tarea es un comando o `{ "run", "timeout" }`, con el límite en minutos: 20 por defecto. Los nombres llevan minúsculas sin tilde, números y guiones. |
+| `tasks` | Obligatoria | Nombres y comandos. Una tarea es un comando o un objeto con `run` y otras [opciones](#opciones-de-una-tarea). Los nombres llevan minúsculas sin tilde, números y guiones. |
 | `ci` | Todas las tareas | Tareas que ejecutan `imperius ci` e `imperius prs`. |
 | `install` | Ninguno | Comando previo a las tareas. Si falla, no se ejecuta ninguna. Se omite mientras no cambien tus lockfiles ni manifiestos, así que pon las migraciones de la base de datos en una tarea. |
 | `services` | Ninguno | `postgres`, `redis` o ambos. Tus comandos reciben `DATABASE_URL` y `REDIS_URL`. |
@@ -132,17 +142,42 @@ Está en la raíz del repositorio y se guarda en git.
 | `artifacts` | Ninguno | Patrones de los archivos que quieres recibir. Solo se recogen los que escriben las tareas de esa ejecución. |
 | `timeout` | `60` | Límite de toda la ejecución, en minutos. |
 | `statusContext` | `"imperius"` | Nombre del estado que se publica en las pull requests. `prs` lo lee de la rama principal. |
+| `gate` | `false` | Con `true`, [Claude no termina](#el-control-final) si hay cambios sin comprobar. |
 | `repos` | Ninguno | [Otros repositorios](#varios-repositorios) que necesitan algunas tareas. |
 
 - Los límites van de 1 a 110 minutos. Una tarea que agota el suyo falla. Una ejecución que agota el total termina con `2`.
 - Los comandos corren con `bash` en la raíz del repositorio, en Linux, sea cual sea tu sistema. Se define `CI=true`.
 - Las tareas corren en orden, y un fallo no detiene las siguientes.
 - Una clave desconocida o un valor incorrecto es un error antes de enviar nada.
-- Estos nombres están reservados: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `help`, `version`, `install` y `merge`.
+- Estos nombres están reservados: `ci`, `prs`, `init`, `doctor`, `connect`, `close`, `status`, `stop`, `retry`, `log`, `help`, `version`, `install` y `merge`.
 - La instalación se reutiliza en la misma máquina de la nube mientras no cambien el comando de instalación, `env`, la versión de Node.js ni los archivos de bloqueo de dependencias, como `package-lock.json`, ni los manifiestos, como `package.json`. Si no hay ninguno de los primeros, se instala siempre.
 - Los artefactos de más de 50 MB, o que superen 200 MB en total, se descartan con un aviso.
 
 Puedes levantar otros servicios dentro de una tarea, por ejemplo con Docker. La [documentación de Claude Code](https://code.claude.com/docs/en/cloud-environments#installed-tools) enumera lo que incluye la máquina de la nube.
+
+### Opciones de una tarea
+
+| Clave | Por defecto | Significado |
+|---|---|---|
+| `run` | Obligatoria | El comando. |
+| `timeout` | `20` | Límite en minutos. |
+| `shards` | `1` | Reparte la tarea entre un máximo de tres máquinas en la nube. Tu comando recibe `IMPERIUS_SHARD` (1, 2, 3) e `IMPERIUS_SHARDS` (el total), que valen 1 cuando no se reparte. |
+| `retries` | `0` | Intentos adicionales si falla, hasta 3. Si uno pasa, la tarea pasa y se marca como `FLAKY`, con lo que falló la primera vez. Una tarea que agota su tiempo no se repite. |
+| `paths` | Ninguno | Patrones de los archivos que comprueba esta tarea, para `--changed`. Sin ellos, la tarea siempre se ejecuta. Un cambio en `imperius.json` ejecuta todas. |
+| `reuse` | `true` | Con `false`, la tarea se ejecuta aunque ya pasara con los mismos archivos. Úsalo si depende de algo externo al repositorio. |
+| `repos` | Ninguno | [Otros repositorios](#varios-repositorios) que necesita. |
+
+La primera máquina ejecuta todas las tareas, con la primera parte de las repartidas. Las demás solo instalan y ejecutan su parte, así que una tarea repartida no puede usar lo que construyó otra. Cada máquina es una sesión en la nube y gasta uso de tu plan. Con `connect` solo hay una máquina y no se reparte nada.
+
+### Lo que ya pasó
+
+Si una tarea pasó en las últimas 24 horas con exactamente los mismos archivos y el mismo filtro, Imperius lo dice y no la repite. Hacer un commit no influye, porque no cambia los archivos. Los resultados inestables y las pull requests nunca se reutilizan. El historial está en tu equipo y solo contiene lo que se ejecutó desde él.
+
+### El control final
+
+Con `"gate": true`, cuando Claude va a terminar y los archivos han cambiado desde que empezó la sesión, el plugin los compara con el historial. Si las tareas de `ci` no se han ejecutado con ellos tal como están, le pide a Claude que las ejecute o que te diga que los cambios no están comprobados.
+
+No ejecuta nada por su cuenta, avisa una vez por cada estado de los archivos y no cuenta lo que ya estaba cambiado al empezar la sesión. Solo funciona en Claude Code.
 
 ## Varios repositorios
 
@@ -252,7 +287,7 @@ imperius ci
 
 El resultado sale de los códigos de salida de tus comandos, no de lo que diga el modelo.
 
-Cada sesión local de Claude Code usa su propia sesión en la nube por repositorio. Una terminal normal usa una por repositorio. Las ejecuciones que comparten sesión esperan su turno, salvo que uses `--parallel`.
+Cada sesión local de Claude Code usa su propia sesión en la nube por repositorio. Una terminal normal usa una por repositorio. Las ejecuciones que comparten sesión esperan su turno, salvo que uses `--parallel` o repartas una tarea.
 
 Las sesiones en la nube solo se pueden archivar en la web. `imperius close` muestra los enlaces. Cuando las hayas archivado, ejecuta `imperius close --done`.
 
@@ -337,6 +372,10 @@ Cada afirmación indica la prueba automática que la respalda.
 | **Lo que no se comprobó nunca cuenta como correcto** | Un resultado perdido, incompleto o contradictorio tiene su propio código de salida, `2`, y no publica ningún estado. | [exitCode](../test/results.test.mjs), [publish says nothing when it could not check](../test/pulls.test.mjs) |
 | **Los archivos que parecen privados detienen la ejecución** | Si un archivo nuevo o modificado tiene nombre de secreto, no se envía nada. | [refuses private files that are untracked](../test/snapshot.test.mjs), [refuses private files committed locally but never pushed](../test/snapshot.test.mjs) |
 | **Lees lo que ha fallado, no todo el registro** | Se omiten las líneas de lo que ha pasado. | [a log is reduced to what failed](../test/digest.test.mjs), [the usual tools are recognized](../test/digest.test.mjs) |
+| **Una tarea larga se reparte entre máquinas** | Un solo resultado. Si una parte no se pudo comprobar, la tarea tampoco. | [a task with shards runs on several machines and gives one verdict](../test/cli.test.mjs), [a part that is not checked leaves the whole task unchecked](../test/cli.test.mjs) |
+| **Claude no se olvida de comprobar** | Con `gate`, recibe un aviso antes de terminar. | [with "gate", Claude does not finish with changes that were not checked](../test/gate.test.mjs) |
+| **Nada se comprueba dos veces** | Los mismos archivos, la misma tarea y el mismo filtro. | [what already passed on the same files is not run again](../test/cli.test.mjs), [a task is run again on the same files if it failed, was flaky or must not be reused](../test/cli.test.mjs) |
+| **Las pruebas inestables no se esconden** | Pasan, con un aviso y los dos registros. | [a failed task gets another attempt, and both logs are kept](../test/runner.test.mjs) |
 | **Sabes cómo va antes de que termine** | Cada tarea se anuncia al acabar. | [progress is shown as each task ends, status repeats it and stop ends the run](../test/cli.test.mjs) |
 | **Cancelar también detiene la nube** | Se corta la tarea en curso. | [a task is stopped soon after the run is cancelled](../test/runner.test.mjs) |
 | **Cada ejecución empieza con una base de datos vacía** | Si pides PostgreSQL o Redis, están listos antes de que empiecen tus tareas. | [postgres gives an empty database per run](../test/runner.test.mjs), [redis is empty per run](../test/runner.test.mjs) |

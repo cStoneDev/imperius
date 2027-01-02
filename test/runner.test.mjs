@@ -373,6 +373,16 @@ test('progress is published after each task and fail-fast skips the rest', linux
   assert.equal(result.ok, false)
 })
 
+test('a failed task gets another attempt, and both logs are kept', linux, () => {
+  const { result, show } = launch(makeRepo(), { tasks: {
+    flaky: { run: 'echo "shard $IMPERIUS_SHARD of $IMPERIUS_SHARDS"; test -e seen || { touch seen; echo "Error: first"; exit 1; }', timeout: 20, retries: 2 },
+    broken: { run: 'false', timeout: 20, retries: 1 },
+  } }, { plan: { shards: { flaky: [2, 3] } } })
+  assert.deepEqual(result.steps.map(({ name, ok, attempts }) => [name, ok, attempts]), [['flaky', true, 2], ['broken', false, 2]])
+  assert.match(show('logs/flaky.attempt-1.log'), /shard 2 of 3\nError: first/)
+  assert.doesNotMatch(show('logs/flaky.log'), /first/)
+})
+
 test('a task is stopped soon after the run is cancelled', linux, () => {
   const repo = makeRepo()
   const { run, args, options } = send(repo, { tasks: { slow: `for b in $(git --git-dir "${repo.remote}" for-each-ref --format='%(refname)' refs/heads/imperius); do git --git-dir "${repo.remote}" update-ref -d $b; done; sleep 60`, next: 'true' } }, { minute: 1000 })
