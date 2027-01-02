@@ -32,7 +32,7 @@ export function parseRemote(url, resolve = sshHost) {
 }
 
 // `git config` gives the URL as written; `remote get-url` would apply insteadOf rewrites.
-const originUrl = (dir) => git(dir, ['config', '--get', 'remote.origin.url'])
+export const originUrl = (dir) => git(dir, ['config', '--get', 'remote.origin.url'])
 
 // A push goes to every push URL, after git's own rewrites. All of them must be the repository whose
 // visibility is checked. Paths on this computer are fine: nothing leaves it.

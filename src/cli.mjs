@@ -8,12 +8,14 @@ import { FILE, parseConfig, proposeConfig } from './config.mjs'
 import { doctor } from './doctor.mjs'
 import { UserError, git } from './exec.mjs'
 import { checkMachine, machineName, openMachine, startOnMachine } from './machine.mjs'
+import { ago, findPass, keyOf, listResults, saveResult, usualMinutes } from './history.mjs'
+import { split, stateOf } from './jobs.mjs'
 import { publish, selectPulls } from './pulls.mjs'
 import { cleanWorktree, openRepo } from './repo.mjs'
-import { clean, download, exitCode, readProgress, summarize, waitFor } from './results.mjs'
+import { clean, collect, exitCode, grepLog, readProgress, showLog, summarize, waitFor } from './results.mjs'
 import { forgetRun, listRuns, saveRun } from './runs.mjs'
-import { caller, codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
-import { cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
+import { caller, canSplit, codexOrder, connect, connectedMachine, connectedThread, dispatch, forget, listSessions } from './session.mjs'
+import { affected, cleanOld, deleteBranches, pushBranch, pushPull, rejectUnsupported, snapshot, withPlan } from './snapshot.mjs'
 
 const HELP = `Usage: imperius <command> [options]
 
@@ -21,6 +23,8 @@ const HELP = `Usage: imperius <command> [options]
   doctor             check that everything a run needs is in place
   <task...>          run tasks of ${FILE} on the files as they are now
   ci                 run the tasks listed in "ci"
+  retry              run again only the tasks that did not pass last time
+  log [task] [TEXT]  read the last result again, or the lines of a log with TEXT
   prs [numbers]      check open pull requests merged into their base
   connect <link>     use a cloud session you created yourself
   connect codex:ID   use a Codex Cloud task you created on the web
@@ -30,19 +34,21 @@ const HELP = `Usage: imperius <command> [options]
   close              list the cloud sessions to archive; --done forgets them
 
   --filter TEXT      passed to the tasks as IMPERIUS_FILTER
+  --changed          only the tasks whose "paths" differ from the default branch
+  --force            run also what already passed on these same files
   --fail-fast        stop at the first task that fails
   --parallel         do not wait for another run: use one more cloud session, up to three
   --with NAME=DIR    use the files of DIR for a repository listed in "repos"
   --allow-public     run on a public repository: code and logs will be visible
   --dependabot       include Dependabot pull requests
-  --all              with close, sessions of every repository
+  --all              with close, sessions of every repository; with log, the last runs
   --done             with close, forget the listed sessions
   --help, --version
 
 Exit codes: 0 passed, 1 failed, 2 could not check.`
 
 const OPTIONS = {
-  'fail-fast': { type: 'boolean' }, parallel: { type: 'boolean' },
+  changed: { type: 'boolean' }, force: { type: 'boolean' }, 'fail-fast': { type: 'boolean' }, parallel: { type: 'boolean' },
   filter: { type: 'string' }, with: { type: 'string', multiple: true }, 'allow-public': { type: 'boolean' }, dependabot: { type: 'boolean' },
   all: { type: 'boolean' }, done: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
 }
@@ -115,11 +121,10 @@ function expand(names, config) {
 }
 
 // Sends one commit, waits for its result and removes the temporary branches whatever happens.
-export async function runOnce({ repo, target = repo, filter = null, failFast = false, parallel = false, with: folders = [], signal, out, every, startWithin = START }, { commit, tasks, config, pr = null }) {
-  const others = companions(repo, config, tasks, folders)
-  for (const { name, hidden } of others) if (hidden.length) out(`WARNING Not included from ${name}, because git is set to ignore changes in them: ${hidden.join(', ')}`)
+async function runOnce({ repo, target = repo, filter = null, failFast = false, parallel = false, signal, out, every, startWithin = START }, { commit, tasks, shards = {}, config, pr = null, needed, usual = null }) {
+  const others = needed.filter(({ name }) => tasks.some((task) => config.tasks[task].repos.includes(name)))
   const objects = borrowed(others)
-  const plan = { version: 1, config, tasks, filter, failFast, pr, companions: others.map(({ name, install }) => ({ name, install })) }
+  const plan = { version: 1, config, tasks, shards, filter, failFast, pr, companions: others.map(({ name, install }) => ({ name, install })) }
   const run = `${randomBytes(4).toString('hex')}-${Date.now().toString(36)}`
   const branches = branchesOf(run)
   const data = { run, slug: repo.slug, caller: caller(), pid: process.pid, tasks, started: Date.now(), url: null, steps: [] }
@@ -135,7 +140,7 @@ export async function runOnce({ repo, target = repo, filter = null, failFast = f
     release = session.release
     data.url = session.url
     saveRun(data)
-    out(`Running ${tasks.join(', ')} in ${session.url}`)
+    out(`Running ${tasks.map((name) => (shards[name] ? `${name} ${shards[name].join('/')}` : name)).join(', ')} in ${session.url}${usual === null ? '' : `, usually ${usual} min`}`)
     const deadline = Date.now() + config.timeout * 60000 + MARGIN
     const started = await waitFor(target, run, { deadline: Date.now() + startWithin, every, signal, suffixes: ['-s', '-r'] })
     signal?.throwIfAborted()
@@ -155,11 +160,11 @@ export async function runOnce({ repo, target = repo, filter = null, failFast = f
     signal?.throwIfAborted()
     if (!arrived && Date.now() < deadline) throw new UserError('The run was stopped: its temporary branches are gone.')
     if (!arrived) throw new UserError(`No result after ${config.timeout + MARGIN / 60000} minutes. See ${session.url}`)
-    const { dir, result } = download(target, run)
+    const { dir, result } = await collect(target, run, { every, signal })
     const code = pr && result.pr?.sha !== pr.sha ? 2 : exitCode(result, tasks)
     out(summarize(result, dir))
     out(`${VERDICT[code]} in ${result.minutes} min`)
-    return { code, result }
+    return { code, result, dir }
   } finally {
     release?.()
     forgetRun(run)
@@ -171,15 +176,113 @@ export async function runOnce({ repo, target = repo, filter = null, failFast = f
   }
 }
 
+const labelled = (out, label) => (text) => out(text.replace(/^/gm, `${label} | `))
+
+// Runs the tasks, on several cloud machines if they have shards, and joins what each one answers.
+async function runJobs(context, { tasks, config, pr = null, ...rest }) {
+  const { repo, target, out, signal, failFast } = context
+  const whole = [{ tasks, shards: {} }]
+  const jobs = target.machine || connectedThread(repo) || !canSplit(repo) ? whole : split(tasks, config)
+  if (jobs.length === 1) {
+    const one = await runOnce(context, { ...rest, config, pr, ...jobs[0] })
+    return { code: one.code, done: [{ job: jobs[0], ...one }], jobs, result: one.result }
+  }
+  const started = Date.now()
+  const enough = new AbortController()
+  const done = []
+  const codes = await Promise.all(jobs.map(async (job, i) => {
+    const say = labelled(out, `${i + 1}/${jobs.length}`)
+    try {
+      const one = await runOnce({ ...context, out: say, parallel: true, signal: AbortSignal.any([enough.signal, ...(signal ? [signal] : [])]) }, { ...rest, config, pr, ...job })
+      done.push({ job, ...one })
+      if (one.code === 1 && failFast) enough.abort()
+      return one.code
+    } catch (error) {
+      signal?.throwIfAborted()
+      say(enough.signal.aborted ? 'Stopped, because another part failed.' : describe(error))
+      return enough.signal.aborted ? 0 : 2
+    }
+  }))
+  const code = codes.includes(2) ? 2 : Math.max(...codes)
+  const minutes = +((Date.now() - started) / 60000).toFixed(1)
+  out(`${VERDICT[code]} in ${minutes} min on ${jobs.length} machines`)
+  return { code, done, jobs, result: { minutes, steps: done.flatMap((one) => one.result.steps) } }
+}
+
+function companionsOf({ repo, with: folders = [], out }, config, tasks) {
+  const needed = companions(repo, config, tasks, folders)
+  for (const { name, hidden } of needed) if (hidden.length) out(`WARNING Not included from ${name}, because git is set to ignore changes in them: ${hidden.join(', ')}`)
+  return needed
+}
+
+// The last result of this conversation, or of this computer if it has none.
+const lastResult = (repo) => { const all = listResults(repo.slug); return all.find((entry) => entry.caller === caller()) ?? all[0] }
+const passed = ({ state }) => ['pass', 'flaky', 'skip'].includes(state)
+
 async function runTasks(context, names) {
   const { repo } = context
   let text
   try { text = readFileSync(join(repo.root, FILE), 'utf8') } catch { throw new UserError(`There is no ${FILE} in ${repo.root}. Run imperius init.`) }
   const config = parseConfig(text)
-  const tasks = expand(names, config)
-  const { commit, hidden } = snapshot(repo)
+  let { filter } = context
+  if (names[0] === 'retry') {
+    if (names.length > 1) throw new UserError('imperius retry takes no arguments.')
+    const last = lastResult(repo)
+    if (!last) throw new UserError('Nothing has run yet for this repository on this computer.')
+    names = last.tasks.filter((task) => !passed(task)).map((task) => task.name)
+    if (!names.length) throw new UserError(`Nothing to retry: what ran ${ago(last.at)} passed.`)
+    filter ??= last.filter
+  }
+  const asked = expand(names, config)
+  const { commit, tree, base, hidden } = snapshot(repo)
   if (hidden.length) context.out(`WARNING Not included, because git is set to ignore changes in them: ${hidden.join(', ')}`)
-  return (await runOnce(context, { commit, tasks, config })).code
+  const entries = listResults(repo.slug)
+  const chosen = context.changed ? affected(repo, tree, base, asked, config) : asked
+  const needed = chosen.length ? companionsOf(context, config, chosen) : []
+  const results = new Map()
+  for (const name of asked) {
+    const key = keyOf(tree, name, filter, needed.filter((other) => config.tasks[name].repos.includes(other.name)).map((other) => [other.name, git(repo.root, ['rev-parse', `${other.commit}^{tree}`], { env: { ...process.env, ...borrowed([other]) } })]))
+    const before = chosen.includes(name) && config.tasks[name].reuse && !context.force && findPass(entries, key)
+    if (!chosen.includes(name)) context.out(`SKIP ${name}: nothing in its "paths" has changed`)
+    if (before) context.out(`PASS ${name}: already passed ${ago(before.at)} on these same files (--force runs it again)`)
+    results.set(name, { name, key, state: before ? 'pass' : chosen.includes(name) ? 'missing' : 'skip', seconds: 0, logs: before ? before.tasks.find((task) => task.key === key).logs : [] })
+  }
+  const tasks = asked.filter((name) => results.get(name).state === 'missing')
+  const entry = { slug: repo.slug, caller: caller(), tree, filter, ran: tasks, code: 2, minutes: 0 }
+  // A pass that is reused keeps its first date: it does not become newer by being read.
+  const save = () => saveResult({ ...entry, tasks: [...results.values()].map((task) => (tasks.includes(task.name) ? task : { ...task, key: null })) })
+  if (!tasks.length) {
+    entry.code = 0
+    save()
+    context.out('PASSED. Nothing had to run.')
+    return 0
+  }
+  try {
+    const { code, done, jobs, result } = await runJobs({ ...context, filter }, { commit, tasks, config, needed, usual: usualMinutes(entries, tasks) })
+    for (const name of tasks) results.set(name, { ...results.get(name), ...stateOf(name, jobs, done) })
+    Object.assign(entry, { code, minutes: result.minutes, cut: tasks.some((name) => results.get(name).state === 'missing') })
+    return code
+  } finally {
+    save()
+  }
+}
+
+// Reads results again, without running anything.
+function log(repo, [name, text, ...extra], { all }, out) {
+  if (extra.length) throw new UserError('Usage: imperius log [task] [TEXT]. Put a text with spaces in quotes.')
+  const entries = listResults(repo.slug)
+  if (!entries.length) throw new UserError('Nothing has run yet for this repository on this computer.')
+  const line = (entry) => `${ago(entry.at)}  ${VERDICT[entry.code]}  ${entry.minutes} min  ${entry.tasks.map((task) => `${task.name}:${task.state}`).join(' ')}`
+  if (all) return entries.slice(0, 15).forEach((entry) => out(line(entry)))
+  const entry = name ? entries.find((e) => e.tasks.some((task) => task.name === name && task.logs.length)) : lastResult(repo)
+  if (!entry) throw new UserError(`There is no log of ${name} on this computer.`)
+  out(line(entry))
+  for (const task of entry.tasks.filter((t) => (name ? t.name === name : t.logs.length && !['pass', 'skip'].includes(t.state)))) {
+    for (const dir of task.logs) {
+      out(`${task.name}: ${join(dir, 'logs')}`)
+      out((text ? grepLog(dir, task.name, text) : showLog(dir, task.name, task.state)).replace(/^/gm, '    '))
+    }
+  }
 }
 
 // The configuration comes from the base branch, so a pull request cannot weaken its own checks.
@@ -203,7 +306,7 @@ async function runPulls(context, numbers, dependabot) {
       const { commit, config } = baseConfig(repo, pull.base)
       git(repo.root, ['fetch', '--quiet', '--no-recurse-submodules', '--no-write-fetch-head', 'origin', `refs/pull/${pull.number}/head`])
       for (const tree of [commit, pull.sha]) rejectUnsupported(repo, tree)
-      const { code, result } = await runOnce(context, { commit, tasks: config.ci, config, pr: pull })
+      const { code, result } = await runJobs(context, { commit, tasks: config.ci, config, pr: pull, needed: companionsOf(context, config, config.ci) })
       codes.push(code)
       publish(repo, pull, statusContext, code, result)
     } catch (error) {
@@ -251,6 +354,10 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
       status(repo, out)
       return 0
     }
+    if (command === 'log') {
+      log(repo, rest, values, out)
+      return 0
+    }
     const machine = connectedMachine(repo)
     if (command === 'stop') {
       stop(repo, machine ? openMachine(repo, machine) : repo, out)
@@ -261,7 +368,7 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, signa
     }
     if (command === 'prs' && values.with) throw new UserError('--with does not work with prs: pull requests are checked with the default branch of the other repositories.')
     const target = machine ? openMachine(repo, machine) : repo
-    const context = { repo, target, filter: values.filter, failFast: values['fail-fast'], parallel: values.parallel, with: values.with, signal, out, every, startWithin }
+    const context = { repo, target, filter: values.filter ?? null, changed: values.changed, force: values.force, failFast: values['fail-fast'], parallel: values.parallel, with: values.with, signal, out, every, startWithin }
     try { cleanOld(target) } catch { /* only housekeeping: a later run will do it */ }
     return command === 'prs'
       ? await runPulls(context, rest.map((n) => n.replace(/^#/, '')), values.dependabot)

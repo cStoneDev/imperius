@@ -14,6 +14,7 @@ export class UserError extends Error {}
 
 const NETWORK = /unable to access|Recv failure|Could not resolve|timed out|connection (was )?reset|early EOF|hung up|TLS|HTTP 50\d|error connecting/i
 const RETRIES = 3
+export const isNetwork = (error) => NETWORK.test(String(error.stderr))
 
 // The ssh of Git for Windows does not see the keys kept by the Windows agent, and this one does.
 const WINDOWS_SSH = `${process.env.SystemRoot?.replaceAll('\\', '/')}/System32/OpenSSH/ssh.exe`
@@ -44,7 +45,7 @@ export function run(name, args, options = {}) {
         stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], ...options,
       }).trimEnd()
     } catch (error) {
-      if (attempt === RETRIES || !['git', 'gh'].includes(name) || !NETWORK.test(String(error.stderr))) throw error
+      if (attempt === RETRIES || !['git', 'gh'].includes(name) || !isNetwork(error)) throw error
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, (attempt + 1) * 2000)
     }
   }

@@ -1,8 +1,11 @@
 {
-  "description": "Tells Claude at the start that this project runs its checks with Imperius. Silent in any other project.",
+  "description": "Tells Claude at the start that this project runs its checks with Imperius and, if the project asks for it, reminds Claude of unchecked changes before it finishes. Silent in any other project.",
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"], "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"], "timeout": 20 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs"], "timeout": 20 }] }
     ]
   }
 }

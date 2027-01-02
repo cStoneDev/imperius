@@ -4,6 +4,28 @@ What is added, changed, fixed or removed in each version of Imperius. The format
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
+### Added
+
+- **Long tasks are split between machines.** With `"shards": 3`, a task runs on up to three cloud sessions at once and gives one verdict.
+- **Claude does not finish with unchecked changes.** With `"gate": true`, the plugin reminds Claude before it finishes. It is off by default.
+- **Nothing is checked twice.** A task that passed in the last 24 hours on exactly the same files is not run again. `--force` runs it, and `"reuse": false` turns this off for a task.
+- **Flaky tests are named.** With `"retries"`, a failed task gets another attempt. If it passes, it is reported as `FLAKY`, with what failed.
+- `imperius retry` runs again only what did not pass.
+- `imperius log` reads the last results and searches their logs without running anything.
+- `--changed` leaves out the tasks whose `"paths"` are as in the default branch.
+- `Running` says how long the same tasks usually take.
+- `imperius init` recognizes uv, Poetry, Maven, Gradle, Composer and Bundler, and proposes Playwright tests in two shards.
+
+### Fixed
+
+- A finished result is no longer lost if the connection drops while it is downloaded. It keeps trying for ten minutes.
+
+### Changed
+
+- **Breaking:** `retry` and `log` are now commands. A task with one of those names needs another one.
+
 ## [0.9.0] - 2027-01-01
 
 ### Added
@@ -65,7 +87,8 @@ First version.
 - Creating the cloud session automatically is experimental on Linux and macOS. `imperius connect` is the alternative.
 - No submodules, Git LFS or pull requests from forks.
 
-[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/cStoneDev/imperius/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/cStoneDev/imperius/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/cStoneDev/imperius/compare/v0.4.0...v0.9.0
 [0.4.0]: https://github.com/cStoneDev/imperius/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cStoneDev/imperius/compare/v0.2.0...v0.3.0

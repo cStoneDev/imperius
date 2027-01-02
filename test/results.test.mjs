@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { UserError } from '../src/exec.mjs'
-import { download, exitCode, summarize, waitFor } from '../src/results.mjs'
+import { collect, download, exitCode, summarize, waitFor } from '../src/results.mjs'
 import { makeRepo, tempDir, write } from './helpers.mjs'
 
 const RUN = 'abcd1234-m0abcde'
@@ -162,4 +162,14 @@ test('a pass that lacks a requested task was not checked', () => {
   const result = { ok: true, error: null, steps: [{ name: 'test', ok: true }] }
   assert.equal(exitCode(result, ['test']), 0)
   assert.equal(exitCode(result, ['test', 'build']), 2)
+})
+
+test('a result survives a connection that drops while it is downloaded', async () => {
+  let calls = 0
+  const get = () => { if (++calls < 4) throw Object.assign(new UserError('offline'), { network: true }); return 'result' }
+  assert.equal(await collect(null, RUN, { every: 1, get }), 'result')
+  await assert.rejects(collect(null, RUN, { every: 1, patience: 20, get: () => { throw Object.assign(new UserError('offline'), { network: true }) } }), /offline/)
+  calls = 0
+  await assert.rejects(collect(null, RUN, { every: 1, get: () => { calls++; throw new UserError('malformed') } }), /malformed/)
+  assert.equal(calls, 1)
 })

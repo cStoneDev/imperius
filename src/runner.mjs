@@ -88,9 +88,18 @@ async function killAll(find) {
 
 // A server that a task leaves in another process group would meet the next task. So would one that
 // is dead but still listed, which Vite takes for a running one: give the system time to remove it.
-async function runTask(name, { run, timeout }, cwd, env) {
+async function runTask(name, { run, timeout, retries = 0 }, cwd, env, [shard, shards] = [1, 1]) {
   const before = new Set(processes())
-  await step(name, run, cwd, { ...env, IMPERIUS_TASK: name }, timeout * MINUTE)
+  for (let attempt = 1; ; attempt++) {
+    await step(name, run, cwd, { ...env, IMPERIUS_TASK: name, IMPERIUS_SHARD: String(shard), IMPERIUS_SHARDS: String(shards) }, timeout * MINUTE)
+    const last = result.steps.at(-1)
+    if (attempt > 1) last.attempts = attempt
+    // Out of time is not bad luck, and a new attempt must not take the place of a known failure.
+    if (last.ok || last.timedOut || attempt > retries || deadline - Date.now() < 2 * last.seconds * 1000 + MINUTE) break
+    result.steps.pop()
+    renameSync(join(out, 'logs', `${name}.log`), join(out, 'logs', `${name}.attempt-${attempt}.log`))
+    await killAll(() => marked(`IMPERIUS_RUN=${RUN}`, `IMPERIUS_TASK=${name}`))
+  }
   await killAll(() => marked(`IMPERIUS_RUN=${RUN}`, `IMPERIUS_TASK=${name}`))
   for (let i = 0; i < 200 && processes().some((pid) => !before.has(pid) && isZombie(pid)); i++) await sleep(100)
 }
@@ -388,7 +397,7 @@ async function check(repo) {
     const tasks = [...new Set(plan.tasks)]
     for (const [i, name] of tasks.entries()) {
       if (result.steps.length) try { report(repo, name) } catch { /* the result is what matters */ }
-      await runTask(name, config.tasks[name], work, env)
+      await runTask(name, config.tasks[name], work, env, plan.shards?.[name])
       if (plan.failFast && !result.steps.at(-1).ok && i + 1 < tasks.length) {
         result.warnings.push(`not run, because ${name} failed: ${tasks.slice(i + 1).join(', ')}`)
         break

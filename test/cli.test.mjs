@@ -4,7 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { main } from '../src/cli.mjs'
-import { acquire } from '../src/state.mjs'
+import { acquire, updateSessions } from '../src/state.mjs'
+import { caller } from '../src/session.mjs'
 import { fakeTool, makeRepo, tempDir, write } from './helpers.mjs'
 
 const SESSION = 'session_01ABCDEFGHJKLMNPQRSTUVWX'
@@ -26,8 +27,9 @@ const mode = modes[Math.min(turn, modes.length - 1)]
 if (mode !== 'silent') {
   const ok = mode !== 'red'
   const pr = mode === 'moved' ? { ...plan.pr, sha: '0'.repeat(40) } : plan.pr
-  const steps = plan.tasks.map((name, i) => ({ name, ok: ok || i > 0, seconds: 1, timedOut: false, tail: 'output of ' + name }))
-  const text = mode === 'broken' ? '{' : JSON.stringify({ version: 1, run, ok, error: null, minutes: 0.1, pr, steps, warnings: [] })
+  const fails = (name, i) => (mode === 'shard2' ? plan.shards[name]?.[0] === 2 : !ok && i === 0)
+  const steps = plan.tasks.map((name, i) => ({ name, ok: !fails(name, i), seconds: 1, timedOut: false, tail: 'output of ' + name, ...(mode === 'flaky' && { attempts: 2 }) }))
+  const text = mode === 'broken' ? '{' : JSON.stringify({ version: 1, run, ok: steps.every((s) => s.ok), error: null, minutes: 0.1, pr, steps, warnings: [] })
   const tree = git(['mktree'], '100644 blob ' + git(['hash-object', '-w', '--stdin'], text) + '\\tresult.json\\n')
   const commit = git(['-c', 'user.name=x', '-c', 'user.email=x@localhost', 'commit-tree', tree, '-m', 'result'])
   git(['update-ref', 'refs/heads/imperius/' + run + '-r', commit])
@@ -94,10 +96,10 @@ test('a passing, a failing and an unreadable result give 0, 1 and 2 and leave no
   const green = await t.call(['test'])
   assert.equal(green.code, 0, green.text)
   assert.match(green.text, /PASS test[\s\S]*PASSED/)
-  const red = await t.call(['test'])
+  const red = await t.call(['test', '--force'])
   assert.equal(red.code, 1)
   assert.match(red.text, /FAIL test[\s\S]*output of test[\s\S]*FAILED/)
-  assert.equal((await t.call(['test'])).code, 2)
+  assert.equal((await t.call(['test', '--force'])).code, 2)
   assert.equal(t.branches(), '')
   assert.equal(t.git('status', '--porcelain'), '')
 })
@@ -163,6 +165,99 @@ test('progress is shown as each task ends, status repeats it and stop ends the r
   assert.match(seen.at(-1), /stopped/)
   assert.equal(t.branches(), '')
   assert.match((await t.call(['status'])).text, /Nothing is running/)
+})
+
+test('what already passed on the same files is not run again', async () => {
+  const t = await setup()
+  assert.equal((await t.call(['test'])).code, 0)
+  const again = await t.call(['test'])
+  assert.equal(again.code, 0)
+  assert.match(again.text, /PASS test: already passed just now[\s\S]*Nothing had to run/)
+  // Committing changes the history, not the files.
+  t.git('commit', '-q', '--allow-empty', '-m', 'same files')
+  await t.call(['ci'])
+  assert.deepEqual(t.plans().map((plan) => plan.tasks), [['test'], ['build']])
+  await t.call(['test', '--filter', 'one'])
+  write(t.root, 'README.md', 'other\n')
+  await t.call(['test'])
+  await t.call(['test', '--force'])
+  assert.equal(t.plans().length, 5)
+})
+
+test('a task is run again on the same files if it failed, was flaky or must not be reused', async () => {
+  const t = await setup({ modes: ['red', 'flaky', 'green'], config: JSON.stringify({ tasks: { test: 'x', live: { run: 'x', reuse: false } } }) })
+  await t.call(['test'])
+  const flaky = await t.call(['test'])
+  assert.equal(flaky.code, 0)
+  assert.match(flaky.text, /PASS test \(1s\) FLAKY/)
+  await t.call(['test'])
+  await t.call(['live'])
+  await t.call(['live'])
+  assert.equal(t.plans().length, 5)
+})
+
+test('--changed leaves out the tasks whose paths are as in the default branch', async () => {
+  const t = await setup({ config: JSON.stringify({ tasks: { web: { run: 'x', paths: ['web/**'] }, api: { run: 'x', paths: ['api/**', '*.sql'] }, all: 'x' } }) })
+  write(t.root, 'web/deep/page.js', '1')
+  const { code, text } = await t.call(['ci', '--changed'])
+  assert.equal(code, 0)
+  assert.match(text, /SKIP api/)
+  assert.deepEqual(t.plans()[0].tasks, ['web', 'all'])
+  write(t.root, 'schema.sql', '1')
+  await t.call(['web', 'api', '--changed'])
+  assert.deepEqual(t.plans()[1].tasks, ['web', 'api'])
+})
+
+test('retry runs only what did not pass, and log reads the result again', async () => {
+  const t = await setup({ modes: ['red', 'green'] })
+  assert.match((await t.call(['retry'])).text, /Nothing has run yet/)
+  assert.equal((await t.call(['ci', '--filter', 'login'])).code, 1)
+  const log = await t.call(['log'])
+  assert.equal(log.code, 0)
+  assert.match(log.text, /just now {2}FAILED .* test:fail build:pass/)
+  write(t.root, 'README.md', 'fixed\n')
+  assert.equal((await t.call(['retry'])).code, 0)
+  assert.deepEqual([t.plans()[1].tasks, t.plans()[1].filter], [['test'], 'login'])
+  assert.match((await t.call(['retry'])).text, /Nothing to retry/)
+  assert.equal((await t.call(['log', '--all'])).text.split('\n').length, 2)
+  assert.equal((await t.call(['log', 'e2e'])).code, 2)
+})
+
+// Three sessions that exist already, so none has to be created.
+function sessions(t) {
+  updateSessions((all) => {
+    for (const key of Object.keys(all)) delete all[key]
+    for (const [i, end] of ['', '#2', '#3'].entries()) all[`${caller()}:acme/demo${end}`] = { id: `session_01ABCDEFGHJKLMNPQRSTUVW${i + 1}`, slug: 'acme/demo', created: new Date().toISOString() }
+  })
+}
+const SHARDED = JSON.stringify({ tasks: { lint: 'x', e2e: { run: 'x', shards: 3 } } })
+
+test('a task with shards runs on several machines and gives one verdict', async () => {
+  const t = await setup({ modes: ['shard2'], config: SHARDED })
+  sessions(t)
+  const { code, text } = await t.call(['ci'])
+  assert.equal(code, 1, text)
+  assert.deepEqual(t.plans().map((plan) => [plan.tasks, plan.shards]).sort((a, b) => a[1].e2e[0] - b[1].e2e[0]),
+    [[['lint', 'e2e'], { e2e: [1, 3] }], [['e2e'], { e2e: [2, 3] }], [['e2e'], { e2e: [3, 3] }]])
+  assert.match(text, /^2\/3 \| FAIL e2e/m)
+  assert.match(text.split('\n').at(-1), /^FAILED in .* on 3 machines$/)
+  assert.equal(t.branches(), '')
+  assert.match((await t.call(['log'])).text, /lint:pass e2e:fail/)
+})
+
+test('a part that is not checked leaves the whole task unchecked', async () => {
+  const t = await setup({ modes: ['green', 'broken', 'green'], config: SHARDED })
+  sessions(t)
+  const { code, text } = await t.call(['e2e'])
+  assert.equal(code, 2, text)
+  assert.match(text, /NOT CHECKED in .* on 3 machines/)
+  assert.match((await t.call(['log', '--all'])).text, /e2e:missing/)
+})
+
+test('with a session connected by hand, shards run together on it', async () => {
+  const t = await setup({ config: SHARDED })
+  assert.equal((await t.call(['ci'])).code, 0)
+  assert.deepEqual(t.plans().map((plan) => plan.shards), [{}])
 })
 
 test('a renamed repository is an error, not an empty list of pull requests', async () => {
